@@ -255,7 +255,8 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
         for idx, ln in enumerate(all_lines):
             wrapped = wrap_cjk(d, ln, f_body, W - 2 * margin - 40)
             for k, w in enumerate(wrapped):
-                prefix = "" if k else ("‧ " if mode == "slides" else "")
+                # slides get a bullet, except on continuation lines the author indented
+                prefix = "" if (k or ln[:1].isspace() or mode != "slides") else "‧ "
                 layout.append((idx, prefix + w, yy))
                 yy += line_h
             yy += 6
