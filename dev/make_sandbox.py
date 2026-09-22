@@ -33,7 +33,11 @@ def main() -> int:
         sys.exit(f"prepare_case.py not found in {data}")
     box = Path(args.out).resolve() / args.case_id
     if box.exists():
-        shutil.rmtree(box)
+        def _force_writable(func, path, _exc):  # git objects are read-only on Windows
+            import os, stat
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
+        shutil.rmtree(box, onerror=_force_writable)
     box.mkdir(parents=True)
 
     # 1) input/ exactly as the TA makes it
