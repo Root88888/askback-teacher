@@ -170,11 +170,11 @@ def validate(script: dict) -> tuple[list[str], list[str]]:
     total = sum(wchars(s.get("narration", "")) for s in scenes if isinstance(s.get("narration"), str))
     est = total / WCHARS_PER_SEC + PAUSE_SEC * len(scenes)
     if total > MAX_WCHARS:
-        errs.append(f"narration too long: {total:.0f} weighted chars (~{est:.0f}s). Cut to ≤ {MAX_WCHARS} (ideally 240-300).")
-    elif total > 300:
-        warns.append(f"narration is {total:.0f} weighted chars (~{est:.0f}s): the voice will likely be sped up to fit 90 s. 240-300 is safer.")
+        errs.append(f"narration too long: {total:.0f} weighted chars (~{est:.0f}s). Cut to ≤ {MAX_WCHARS} (ideally 240-320).")
+    elif total > 320:
+        warns.append(f"narration is {total:.0f} weighted chars (~{est:.0f}s): the voice may be sped up to fit 90 s. 240-320 is safer.")
     elif total < MIN_WCHARS:
-        warns.append(f"narration short: {total:.0f} weighted chars (~{est:.0f}s); a closing pause will pad to 30 s, but 240-300 is better teaching.")
+        warns.append(f"narration short: {total:.0f} weighted chars (~{est:.0f}s); a closing pause will pad to 30 s, but 240-320 is better teaching.")
     return errs, warns
 
 
@@ -186,7 +186,7 @@ def print_budget(script: dict) -> None:
         total += n
         print(f"  {s.get('id', f's{i+1}'):>4}: {n:5.1f} weighted chars  (~{n / WCHARS_PER_SEC + PAUSE_SEC:4.1f}s)")
     print(f"  total {total:.0f} weighted chars ≈ {total / WCHARS_PER_SEC + PAUSE_SEC * len(scenes):.0f}s "
-          f"(rough guide only; target 30-90 s; ideal 240-300 chars)")
+          f"(rough guide only; target 30-90 s; ideal 240-320 chars)")
 
 
 # --------------------------------------------------------------------------- drawing
