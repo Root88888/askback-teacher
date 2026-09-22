@@ -13,6 +13,7 @@
 - **其他 agent**：prompt 裡明講「先完整讀 `SKILL.md`，再照它的流程做」。
 
 不需要任何 API 金鑰：TTS 用 edge-tts，畫面用 Pillow，合成用 ffmpeg（系統沒有時由 imageio-ffmpeg 自帶）。需要網路。
+即使是預先建好的虛擬環境，也要先 `pip install -r askback-teacher/requirements.txt`（SKILL.md 步驟 0）。
 
 ## 檔案
 
@@ -21,7 +22,7 @@
 | `SKILL.md` | 主流程、必做清單、硬規則 |
 | `references/teaching.md` | 教學方法：診斷、五拍結構、六種原片形式的對應做法、年段用詞、正確性護欄 |
 | `references/script-format.md` | `script.json` 格式與旁白寫法 |
-| `examples/V01/script.json` | 講稿範例（動畫角色劇題，cards 模式） |
+| `examples/sample/` | 虛構示範題的 `case_input.json` 與講稿 `script.json`（board 模式），只示範格式 |
 | `scripts/grab_frames.py` | 從 `input/prefix.mp4` 抽截圖，讓 agent 看原片形式與板書 |
 | `scripts/render.py` | 講稿 → TTS → 畫面 → ffmpeg 合成 → 長度檢查 → `output/answer.mp4` |
 | `assets/fonts/NotoSansTC-VF.ttf` | 繁體中文字型（SIL OFL） |

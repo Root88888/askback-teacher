@@ -1,0 +1,18 @@
+{
+  "case_id": "SAMPLE",
+  "level": "國小",
+  "grade": "四年級",
+  "subject": "數學",
+  "timestamp_seconds": 180,
+  "question": "老師說長方形周長是把四個邊加起來，那我算長 5 公分、寬 3 公分的周長，5 加 3 等於 8，為什麼答案不是 8 公分？",
+  "learner_profile": {
+    "known_concepts": ["周長是圖形外圍一圈的長度", "長方形對邊一樣長"],
+    "misconception": "只把一個長和一個寬相加，忘記長方形有兩個長和兩個寬，把「一圈」算成「半圈」。"
+  },
+  "context_summary": "影片已在電子黑板上畫出長 5、寬 3 的長方形，說明周長是沿著外圍走一圈的長度，正要示範把四個邊的長度相加。",
+  "response_language": "zh-TW",
+  "video_path": "prefix.mp4",
+  "allowed_source_end_seconds": 180,
+  "subtitle_path": null,
+  "note": "這是虛構的示範題，不在測試集中。"
+}

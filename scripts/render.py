@@ -37,7 +37,12 @@ FPS = 30
 BADGE_TEXT = "AI 生成教學示範｜非原講者本人"
 MIN_SEC, MAX_SEC = 30.0, 90.0
 PAUSE_SEC = 0.35  # silence appended after each scene's narration
-CHARS_PER_SEC = 4.0  # measured: zh-TW edge-tts speaks ~4 characters/second incl. natural pauses
+CHARS_PER_SEC = 3.9  # measured: zh-TW edge-tts, characters incl. punctuation, per second
+MAX_LINE_CHARS = 22
+# Character budget for the narration (incl. punctuation). Upper bound has a
+# safety margin so that a script passing --check never fails the final 90 s test.
+MIN_CHARS = int(MIN_SEC * CHARS_PER_SEC * 1.10)   # ≈128
+MAX_CHARS = int(MAX_SEC * CHARS_PER_SEC * 0.93)   # ≈326
 RENDER_MODES = ("slides", "board", "cards")
 DEFAULT_VOICE = "zh-TW-HsiaoChenNeural"
 
@@ -137,17 +142,18 @@ def validate(script: dict, check_length: bool = True) -> list[str]:
         for ln in lines:
             if not isinstance(ln, str):
                 errs.append(f"{tag}.visual.lines entries must be strings")
-            elif len(ln) > 28:
-                errs.append(f"{tag}.visual.lines entry too long (>28 chars): {ln[:20]}…")
+            elif len(ln) > MAX_LINE_CHARS:
+                errs.append(f"{tag}.visual.lines entry too long (>{MAX_LINE_CHARS} chars): {ln[:20]}…")
     if not check_length:
         return errs
     total_chars = sum(len(s.get("narration", "")) for s in scenes)
     est = total_chars / CHARS_PER_SEC + PAUSE_SEC * len(scenes)
-    lo, hi = int(MIN_SEC * CHARS_PER_SEC), int(MAX_SEC * CHARS_PER_SEC)
-    if est < MIN_SEC * 0.9:
-        errs.append(f"narration is only {total_chars} chars (~{est:.0f}s of speech); write {lo}-{hi} chars in total")
-    if est > MAX_SEC * 1.05:
-        errs.append(f"narration is {total_chars} chars (~{est:.0f}s of speech); write {lo}-{hi} chars in total")
+    if total_chars < MIN_CHARS:
+        errs.append(f"narration is only {total_chars} chars incl. punctuation (~{est:.0f}s of speech); "
+                    f"write {MIN_CHARS}-{MAX_CHARS} chars in total, ideally 200-300")
+    if total_chars > MAX_CHARS:
+        errs.append(f"narration is {total_chars} chars incl. punctuation (~{est:.0f}s of speech); "
+                    f"write {MIN_CHARS}-{MAX_CHARS} chars in total, ideally 200-300")
     return errs
 
 
@@ -203,17 +209,31 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
         y += 76
     y += 24
 
-    # body lines
-    lines = vis.get("lines", [])[:visible_lines]
-    f_body = load_font(42 if mode != "cards" else 48, "Regular" if mode != "board" else "Medium")
-    line_h = 66 if mode != "cards" else 74
-    for ln in lines:
-        wrapped = wrap_cjk(d, ln, f_body, W - 2 * margin - 40)
-        for k, w in enumerate(wrapped):
-            prefix = "" if k else ("‧ " if mode == "slides" else "")
-            d.text((margin + 20, y), prefix + w, font=f_body, fill=t["fg"])
-            y += line_h
-        y += 6
+    # body lines: all lines are laid out (to keep positions stable across the
+    # board's progressive reveal) but only the first `visible_lines` are drawn.
+    all_lines = vis.get("lines", [])
+    weight = "Regular" if mode != "board" else "Medium"
+    base_size = 42 if mode != "cards" else 48
+    bottom_limit = H - 84 - 24 if vis.get("note") else H - 40
+    size = base_size
+    while True:  # shrink the body font until everything fits above the note band
+        f_body = load_font(size, weight)
+        line_h = int(size * 1.55)
+        layout = []  # (text, y)
+        yy = y
+        for idx, ln in enumerate(all_lines):
+            wrapped = wrap_cjk(d, ln, f_body, W - 2 * margin - 40)
+            for k, w in enumerate(wrapped):
+                prefix = "" if k else ("‧ " if mode == "slides" else "")
+                layout.append((idx, prefix + w, yy))
+                yy += line_h
+            yy += 6
+        if yy <= bottom_limit or size <= 28:
+            break
+        size -= 2
+    for idx, text, yy in layout:
+        if idx < visible_lines:
+            d.text((margin + 20, yy), text, font=f_body, fill=t["fg"])
 
     # bottom note
     note = vis.get("note")
@@ -344,7 +364,8 @@ def main() -> int:
         print(r.stderr); return 1
 
     total = media_duration(ff, out)
-    report = {"output": str(out), "seconds": round(total, 2), "render_mode": mode,
+    report = {"output": str(out), "script": str(Path(args.script)), "case_id": script.get("case_id"),
+              "title": title, "voice": voice, "seconds": round(total, 2), "render_mode": mode,
               "scenes": scene_report, "badge": BADGE_TEXT}
     (out.parent / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"wrote {out}  ({total:.1f} s)")

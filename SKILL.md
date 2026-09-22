@@ -55,7 +55,11 @@ python -m pip install -r askback-teacher/requirements.txt
 
 ### 4. 寫講稿
 照 [references/script-format.md](references/script-format.md) 寫 `work/script.json`（放在工作目錄的 `work/`）。
-先看 repo 內的 `examples/V01/script.json` 抓感覺。
+先看 repo 內的 `examples/sample/`（虛構題，只看格式與結構，不要抄內容）。
+寫完先驗格式與字數：
+```bash
+python askback-teacher/scripts/render.py --check
+```
 
 ### 5. 渲染
 ```bash
@@ -80,7 +84,7 @@ python askback-teacher/scripts/render.py
 - [ ] 讀完 `prefix.vtt`（若有）並看過 `work/frames_src/` 的截圖
 - [ ] 讀過 `references/teaching.md`，用五拍結構寫講稿
 - [ ] `render_mode` 與原片形式對應（板書→board、投影片→slides、其他→cards）
-- [ ] 旁白 200–300 字，用詞符合 `grade`
+- [ ] 旁白 200–300 字（含標點），用詞符合 `grade`；`--check` 通過
 - [ ] `render.py` 回傳 0，`report.json` 的 `seconds` 在 30–90
 - [ ] 看過至少一張輸出畫面
 - [ ] 影片沒有用到 t 秒之後的內容，也沒有暗示原講者本人
@@ -89,7 +93,7 @@ python askback-teacher/scripts/render.py
 
 1. 長度 30–90 秒，有畫面也有語音，全程繁體中文。
 2. 每一幕右上角固定顯示「AI 生成教學示範｜非原講者本人」（渲染器自動加，不要拿掉）。只用 TTS，不模仿原講者。
-3. 只根據提問時間之前的內容教學。
+3. 只根據提問時間之前的內容教學。**以字幕／截圖／`context_summary` 為準**：`misconception` 欄位是助教寫的診斷，裡面若提到 t 秒之後才會教的判準或名詞，不能拿來當主要工具，最多說「等一下影片會講」。
 4. 延續原影片的教法：講解順序、舉例方式、符號記法與節奏要對得上原片。
 5. 內容必須正確。數學要自己驗算，科學要確認沒有似是而非的說法。
 
