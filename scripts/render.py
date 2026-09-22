@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 """Render a supplementary teaching video from a script.json.
 
-    python scripts/render.py --script work/script.json --out output/answer.mp4
+    python scripts/render.py                      # reads <task>/work/script.json
+    python scripts/render.py --check              # validate only, no TTS
+    python scripts/render.py --script my.json --out out.mp4
 
 The script is the ONLY input. This program makes no teaching decisions: it
 turns each scene's narration into speech (TTS), draws each scene's visual
 (PIL), stamps the mandatory "AI 生成教學示範" badge, assembles everything with
-ffmpeg, and checks the final length is within 30-90 seconds.
+ffmpeg, and makes sure the final length is within 30-90 seconds (speeding the
+voice up slightly or adding a closing pause when needed).
 
-Exit codes: 0 ok, 1 usage/IO error, 2 script invalid, 3 duration out of range.
+Exit codes: 0 ok, 1 usage/IO error, 2 script invalid, 3 duration cannot be fixed.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
-import os
+import math
 import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -36,15 +40,17 @@ W, H = 1280, 720
 FPS = 30
 BADGE_TEXT = "AI 生成教學示範｜非原講者本人"
 MIN_SEC, MAX_SEC = 30.0, 90.0
-PAUSE_SEC = 0.35  # silence appended after each scene's narration
-CHARS_PER_SEC = 3.9  # measured: zh-TW edge-tts, characters incl. punctuation, per second
-MAX_LINE_CHARS = 22
-# Character budget for the narration (incl. punctuation). Upper bound has a
-# safety margin so that a script passing --check never fails the final 90 s test.
-MIN_CHARS = int(MIN_SEC * CHARS_PER_SEC * 1.10)   # ≈128
-MAX_CHARS = int(MAX_SEC * CHARS_PER_SEC * 0.93)   # ≈326
+TARGET_MAX = 86.0          # aim below the hard limit when speeding up
+PAUSE_SEC = 0.35           # silence appended after each scene's narration
 RENDER_MODES = ("slides", "board", "cards")
 DEFAULT_VOICE = "zh-TW-HsiaoChenNeural"
+MAX_RATE_PCT = 30          # never speed TTS up more than this
+# Speech budget in *weighted* characters (CJK=1, latin/digit=0.5, space=0):
+# measured zh-TW edge-tts ≈ 4.2 weighted chars / s.
+WCHARS_PER_SEC = 4.2
+MIN_WCHARS = 120           # below this we only warn (a closing pause fixes it)
+MAX_WCHARS = 400           # above this even +30% speed cannot fit 90 s
+MAX_LINE_W = 22            # weighted chars per visual line
 
 # Glyphs the bundled font lacks, mapped to ones it has.
 SYMBOL_MAP = str.maketrans({"✗": "×", "✘": "×", "✔": "✓", "✕": "×", "❌": "×", "✅": "✓",
@@ -96,6 +102,16 @@ def media_duration(ff: str, path: Path) -> float:
     return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
 
 
+def wchars(text: str) -> float:
+    """Weighted length: CJK/fullwidth = 1, other visible chars = 0.5, spaces = 0."""
+    n = 0.0
+    for ch in text:
+        if ch.isspace():
+            continue
+        n += 1.0 if unicodedata.east_asian_width(ch) in ("W", "F") else 0.5
+    return n
+
+
 def load_font(size: int, weight: str = "Regular") -> ImageFont.FreeTypeFont:
     candidates = [
         ROOT / "assets" / "fonts" / "NotoSansTC-VF.ttf",
@@ -116,13 +132,15 @@ def load_font(size: int, weight: str = "Regular") -> ImageFont.FreeTypeFont:
 
 
 # --------------------------------------------------------------------------- script validation
-def validate(script: dict, check_length: bool = True) -> list[str]:
+def validate(script: dict) -> tuple[list[str], list[str]]:
+    """Returns (errors, warnings)."""
     errs: list[str] = []
+    warns: list[str] = []
     if script.get("render_mode") not in RENDER_MODES:
         errs.append(f"render_mode must be one of {RENDER_MODES}")
     scenes = script.get("scenes")
     if not isinstance(scenes, list) or not scenes:
-        return errs + ["scenes must be a non-empty list"]
+        return errs + ["scenes must be a non-empty list"], warns
     if len(scenes) > 10:
         errs.append("more than 10 scenes is too many for a 30-90 s video")
     for i, s in enumerate(scenes):
@@ -139,22 +157,32 @@ def validate(script: dict, check_length: bool = True) -> list[str]:
         lines = vis.get("lines", [])
         if not isinstance(lines, list) or len(lines) > 6:
             errs.append(f"{tag}.visual.lines must be a list of at most 6 strings")
+            continue
         for ln in lines:
             if not isinstance(ln, str):
                 errs.append(f"{tag}.visual.lines entries must be strings")
-            elif len(ln) > MAX_LINE_CHARS:
-                errs.append(f"{tag}.visual.lines entry too long (>{MAX_LINE_CHARS} chars): {ln[:20]}…")
-    if not check_length:
-        return errs
-    total_chars = sum(len(s.get("narration", "")) for s in scenes)
-    est = total_chars / CHARS_PER_SEC + PAUSE_SEC * len(scenes)
-    if total_chars < MIN_CHARS:
-        errs.append(f"narration is only {total_chars} chars incl. punctuation (~{est:.0f}s of speech); "
-                    f"write {MIN_CHARS}-{MAX_CHARS} chars in total, ideally 200-300")
-    if total_chars > MAX_CHARS:
-        errs.append(f"narration is {total_chars} chars incl. punctuation (~{est:.0f}s of speech); "
-                    f"write {MIN_CHARS}-{MAX_CHARS} chars in total, ideally 200-300")
-    return errs
+            elif wchars(ln) > MAX_LINE_W:
+                errs.append(f"{tag}.visual.lines entry too wide ({wchars(ln):.0f} > {MAX_LINE_W} weighted chars): {ln[:20]}…")
+        if vis.get("note") and wchars(str(vis["note"])) > 34:
+            warns.append(f"{tag}.visual.note is long; it may be cut at the right edge")
+    total = sum(wchars(s.get("narration", "")) for s in scenes if isinstance(s.get("narration"), str))
+    est = total / WCHARS_PER_SEC + PAUSE_SEC * len(scenes)
+    if total > MAX_WCHARS:
+        errs.append(f"narration too long: {total:.0f} weighted chars (~{est:.0f}s). Cut to ≤ {MAX_WCHARS} (ideally 250-330).")
+    elif total < MIN_WCHARS:
+        warns.append(f"narration short: {total:.0f} weighted chars (~{est:.0f}s); a closing pause will pad to 30 s, but 250-330 is better teaching.")
+    return errs, warns
+
+
+def print_budget(script: dict) -> None:
+    scenes = script.get("scenes", [])
+    total = 0.0
+    for i, s in enumerate(scenes):
+        n = wchars(s.get("narration", ""))
+        total += n
+        print(f"  {s.get('id', f's{i+1}'):>4}: {n:5.1f} weighted chars  (~{n / WCHARS_PER_SEC + PAUSE_SEC:4.1f}s)")
+    print(f"  total {total:.0f} weighted chars ≈ {total / WCHARS_PER_SEC + PAUSE_SEC * len(scenes):.0f}s "
+          f"(target 30-90 s; ideal 250-330 chars)")
 
 
 # --------------------------------------------------------------------------- drawing
@@ -194,14 +222,12 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
     d = ImageDraw.Draw(img)
     margin = 80
 
-    # header band + small course title
     if mode == "slides":
         d.rectangle([0, 0, W, 96], fill=t["band"])
         d.rectangle([0, 96, W, 102], fill=t["accent"])
     f_small = load_font(24, "Regular")
     d.text((margin, 34), title, font=f_small, fill=t["muted"])
 
-    # heading
     f_head = load_font(56 if mode != "cards" else 62, "Bold")
     y = 140
     for ln in wrap_cjk(d, vis["heading"], f_head, W - 2 * margin):
@@ -211,7 +237,7 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
 
     # body lines: all lines are laid out (to keep positions stable across the
     # board's progressive reveal) but only the first `visible_lines` are drawn.
-    all_lines = vis.get("lines", [])
+    all_lines = vis["lines"]
     weight = "Regular" if mode != "board" else "Medium"
     base_size = 42 if mode != "cards" else 48
     bottom_limit = H - 84 - 24 if vis.get("note") else H - 40
@@ -219,7 +245,7 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
     while True:  # shrink the body font until everything fits above the note band
         f_body = load_font(size, weight)
         line_h = int(size * 1.55)
-        layout = []  # (text, y)
+        layout = []
         yy = y
         for idx, ln in enumerate(all_lines):
             wrapped = wrap_cjk(d, ln, f_body, W - 2 * margin - 40)
@@ -235,33 +261,50 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
         if idx < visible_lines:
             d.text((margin + 20, yy), text, font=f_body, fill=t["fg"])
 
-    # bottom note
-    note = vis.get("note")
-    if note:
+    if vis.get("note"):
         f_note = load_font(30, "Regular")
         d.rectangle([0, H - 84, W, H], fill=t["band"])
-        d.text((margin, H - 62), note, font=f_note, fill=t["muted"] if mode != "board" else t["accent"])
+        d.text((margin, H - 62), vis["note"], font=f_note, fill=t["muted"] if mode != "board" else t["accent"])
 
     draw_badge(img)
     img.save(out)
 
 
 # --------------------------------------------------------------------------- TTS
-async def _tts(text: str, voice: str, out: Path) -> None:
+async def _tts(text: str, voice: str, rate: str, out: Path) -> None:
     import edge_tts  # type: ignore
-    await edge_tts.Communicate(text, voice).save(str(out))
+    await edge_tts.Communicate(text, voice, rate=rate).save(str(out))
 
 
-def synthesize(text: str, voice: str, out: Path) -> None:
+def synthesize(text: str, voice: str, rate: str, out: Path) -> None:
     last: Exception | None = None
     for _ in range(3):
         try:
-            asyncio.run(_tts(text, voice, out))
+            asyncio.run(_tts(text, voice, rate, out))
             if out.exists() and out.stat().st_size > 1000:
                 return
         except Exception as e:  # network hiccups are common; retry
             last = e
     raise RuntimeError(f"TTS failed for scene text starting '{text[:20]}': {last}")
+
+
+def synth_all(ff: str, scenes: list[dict], voice: str, rate_pct: int, audio_dir: Path,
+              tail_pad: float = 0.0) -> list[tuple[Path, float]]:
+    """Synthesize every scene at the given speed. Returns [(wav, seconds)]."""
+    rate = f"{rate_pct:+d}%"
+    out = []
+    for i, sc in enumerate(scenes):
+        sid = sc.get("id") or f"s{i+1}"
+        mp3 = audio_dir / f"{sid}.mp3"
+        wav = audio_dir / f"{sid}.wav"
+        synthesize(sc["narration"], voice, rate, mp3)
+        pad = PAUSE_SEC + (tail_pad if i == len(scenes) - 1 else 0.0)
+        r = run([ff, "-hide_banner", "-loglevel", "error", "-y", "-i", str(mp3),
+                 "-af", f"apad=pad_dur={pad:.2f}", "-ar", "24000", "-ac", "1", str(wav)])
+        if r.returncode:
+            raise RuntimeError(r.stderr)
+        out.append((wav, media_duration(ff, wav)))
+    return out
 
 
 # --------------------------------------------------------------------------- main
@@ -282,7 +325,11 @@ def main() -> int:
         return 1
 
     script = json.loads(Path(args.script).read_text(encoding="utf-8"))
-    errs = validate(script, check_length=not args.frames_only)
+    errs, warns = validate(script)
+    print(f"script: {args.script}")
+    print_budget(script)
+    for w in warns:
+        print(f"  warning: {w}")
     if errs:
         print("script.json is invalid:\n  - " + "\n  - ".join(errs))
         return 2
@@ -291,58 +338,69 @@ def main() -> int:
         return 0
 
     ff = ffmpeg_path()
+    print(f"ffmpeg: {ff}")
     mode = script["render_mode"]
     title = script.get("title", "")
     voice = script.get("voice") or DEFAULT_VOICE
+    scenes = script["scenes"]
     work = Path(args.work)
     (work / "frames").mkdir(parents=True, exist_ok=True)
     (work / "audio").mkdir(parents=True, exist_ok=True)
 
-    frame_list: list[tuple[Path, float]] = []  # (png, seconds)
-    audio_list: list[Path] = []
-    scene_report = []
-
-    for i, sc in enumerate(script["scenes"]):
+    # 1) frames
+    scene_pngs: list[list[Path]] = []
+    for i, sc in enumerate(scenes):
         sid = sc.get("id") or f"s{i+1}"
         vis = sc["visual"]
         n_lines = len(vis.get("lines", []))
-        # board mode reveals lines one by one across the narration
         steps = list(range(1, n_lines + 1)) if (mode == "board" and n_lines) else [n_lines]
         pngs = []
         for k, visible in enumerate(steps):
             p = work / "frames" / f"{sid}_{k:02d}.png"
             draw_scene(mode, title, vis, visible, p)
             pngs.append(p)
-
-        if args.frames_only:
-            continue
-
-        mp3 = work / "audio" / f"{sid}.mp3"
-        wav = work / "audio" / f"{sid}.wav"
-        synthesize(sc["narration"], voice, mp3)
-        r = run([ff, "-hide_banner", "-loglevel", "error", "-y", "-i", str(mp3),
-                 "-af", f"apad=pad_dur={PAUSE_SEC}", "-ar", "24000", "-ac", "1", str(wav)])
-        if r.returncode:
-            print(r.stderr); return 1
-        dur = media_duration(ff, wav)
-        audio_list.append(wav)
-
-        # split scene time across its frames, weighted by line length
-        if len(pngs) == 1:
-            weights = [1.0]
-        else:
-            lens = [max(1, len(vis["lines"][j])) for j in range(len(pngs))]
-            weights = [x / sum(lens) for x in lens]
-        for p, wgt in zip(pngs, weights):
-            frame_list.append((p, dur * wgt))
-        scene_report.append({"id": sid, "seconds": round(dur, 2), "chars": len(sc["narration"])})
-        print(f"  {sid}: {dur:5.2f}s  {len(sc['narration'])} chars")
-
+        scene_pngs.append(pngs)
     if args.frames_only:
         print(f"frames written to {work/'frames'}")
         return 0
 
-    # concat lists
+    # 2) speech, with automatic length fitting
+    rate_pct, tail_pad = 0, 0.0
+    for attempt in range(3):
+        print(f"TTS voice={voice} rate={rate_pct:+d}%" + (f" closing pause={tail_pad:.1f}s" if tail_pad else ""))
+        audio = synth_all(ff, scenes, voice, rate_pct, work / "audio", tail_pad)
+        total = sum(d for _, d in audio)
+        print(f"  speech total {total:.1f}s")
+        if total > MAX_SEC:
+            need = math.ceil((total / TARGET_MAX - 1) * 100)
+            new_rate = rate_pct + max(need, 3)
+            if new_rate > MAX_RATE_PCT:
+                print(f"TOO LONG: {total:.1f}s even at {rate_pct:+d}% speed. Cut about "
+                      f"{int((total - TARGET_MAX) * WCHARS_PER_SEC) + 10} characters of narration and re-render.")
+                return 3
+            rate_pct = new_rate
+            continue
+        if total < MIN_SEC:
+            tail_pad = (MIN_SEC - total) + 1.0   # hold the last frame a little longer
+            continue
+        break
+    else:
+        print("could not fit the duration after 3 attempts")
+        return 3
+
+    # 3) assemble
+    frame_list: list[tuple[Path, float]] = []
+    scene_report = []
+    for sc, pngs, (wav, dur) in zip(scenes, scene_pngs, audio):
+        if len(pngs) == 1:
+            weights = [1.0]
+        else:
+            lens = [max(1, len(sc["visual"]["lines"][j])) for j in range(len(pngs))]
+            weights = [x / sum(lens) for x in lens]
+        for p, wgt in zip(pngs, weights):
+            frame_list.append((p, dur * wgt))
+        scene_report.append({"id": sc.get("id"), "seconds": round(dur, 2), "chars": len(sc["narration"])})
+
     fl = work / "frames.txt"
     with fl.open("w", encoding="utf-8") as f:
         for p, secs in frame_list:
@@ -350,8 +408,8 @@ def main() -> int:
         f.write(f"file '{frame_list[-1][0].resolve().as_posix()}'\n")  # concat demuxer quirk
     al = work / "audio.txt"
     with al.open("w", encoding="utf-8") as f:
-        for p in audio_list:
-            f.write(f"file '{p.resolve().as_posix()}'\n")
+        for wav, _ in audio:
+            f.write(f"file '{wav.resolve().as_posix()}'\n")
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -365,16 +423,12 @@ def main() -> int:
 
     total = media_duration(ff, out)
     report = {"output": str(out), "script": str(Path(args.script)), "case_id": script.get("case_id"),
-              "title": title, "voice": voice, "seconds": round(total, 2), "render_mode": mode,
-              "scenes": scene_report, "badge": BADGE_TEXT}
+              "title": title, "voice": voice, "tts_rate": f"{rate_pct:+d}%", "closing_pause_s": round(tail_pad, 2),
+              "seconds": round(total, 2), "render_mode": mode, "scenes": scene_report, "badge": BADGE_TEXT}
     (out.parent / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"wrote {out}  ({total:.1f} s)")
-
-    if total < MIN_SEC:
-        print(f"TOO SHORT: {total:.1f}s < {MIN_SEC:.0f}s. Add about {int((MIN_SEC-total)*CHARS_PER_SEC)+10} characters of narration and re-render.")
-        return 3
-    if total > MAX_SEC:
-        print(f"TOO LONG: {total:.1f}s > {MAX_SEC:.0f}s. Cut about {int((total-MAX_SEC)*CHARS_PER_SEC)+10} characters of narration and re-render.")
+    if not (MIN_SEC <= total <= MAX_SEC):
+        print(f"duration {total:.1f}s is outside 30-90 s; please report this as a renderer bug")
         return 3
     print("duration within 30-90 s: OK")
     return 0

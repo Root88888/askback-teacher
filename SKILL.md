@@ -45,12 +45,16 @@ python -m pip install -r askback-teacher/requirements.txt
   python askback-teacher/scripts/grab_frames.py
   ```
   看 `work/frames_src/*.png`（**要真的打開看**）。判斷原片是手寫板書、投影片、動畫角色劇、實驗實拍還是真人講解，並記下畫面上用的符號、記法、例子。
-- 沒有 `prefix.vtt`：`context_summary` 已經說明影片講到哪裡，加上截圖裡的板書，足以寫講稿。不要因為沒字幕就放棄看畫面。
+- 沒有 `prefix.vtt`：`grab_frames.py` 會自動抽更多張（12 張＋最後一分鐘加密）。再試著取得逐字稿：
+  ```bash
+  python askback-teacher/scripts/transcribe.py
+  ```
+  有 `OPENAI_API_KEY` 或裝了 faster-whisper 就會寫出 `work/transcript.txt`；都沒有它會直接說明並正常結束，**這不是錯誤**。沒有逐字稿時，`context_summary` 加上截圖裡的板書已足以寫講稿，數學與實驗題尤其如此。不要因為沒字幕就停下來。
 
 ### 3. 備課
 讀 [references/teaching.md](references/teaching.md)（在 repo 內），照裡面的方法：
 1. 診斷：學生問的表面問題底下，錯的是哪一步推論？（`misconception` 欄位是答案，但要用你自己的話講給該年段的學生聽。）
-2. 用「接住 → 拆解 → 判準 → 套回 → 銜接」五拍寫一堂 200–300 字的小課。
+2. 用「接住 → 拆解 → 判準 → 套回 → 銜接」五拍寫一堂 250–330 字的小課。
 3. 依原片形式選 `render_mode`，並照 teaching.md 裡對應形式的指引安排畫面。
 
 ### 4. 寫講稿
@@ -67,7 +71,7 @@ python askback-teacher/scripts/render.py
 ```
 （預設讀 `work/script.json`、寫 `output/answer.mp4`；要指定路徑可加 `--script`、`--out`。）
 - exit code 2：講稿格式不對，照訊息修。
-- exit code 3：長度不在 30–90 秒，訊息會告訴你要增減幾個字，改講稿後重跑。
+- exit code 3：講稿太長，連加快語速 30% 都放不進 90 秒；訊息會說要刪幾個字，改講稿後重跑。（太短不會失敗，片尾會自動停留。）
 - TTS 需要網路；失敗會自動重試三次。
 
 ### 6. 驗收
@@ -84,7 +88,7 @@ python askback-teacher/scripts/render.py
 - [ ] 讀完 `prefix.vtt`（若有）並看過 `work/frames_src/` 的截圖
 - [ ] 讀過 `references/teaching.md`，用五拍結構寫講稿
 - [ ] `render_mode` 與原片形式對應（板書→board、投影片→slides、其他→cards）
-- [ ] 旁白 200–300 字（含標點），用詞符合 `grade`；`--check` 通過
+- [ ] 旁白 250–330 加權字，用詞符合 `grade`；`--check` 通過
 - [ ] `render.py` 回傳 0，`report.json` 的 `seconds` 在 30–90
 - [ ] 看過至少一張輸出畫面
 - [ ] 影片沒有用到 t 秒之後的內容，也沒有暗示原講者本人

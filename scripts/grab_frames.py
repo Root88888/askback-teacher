@@ -60,7 +60,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", default=None, help="default: <input dir>/prefix.mp4")
     ap.add_argument("--out", default=None, help="default: <dir containing input/>/work/frames_src")
-    ap.add_argument("--n", type=int, default=5, help="evenly spaced frames (plus one near the end)")
+    ap.add_argument("--n", type=int, default=None,
+                    help="evenly spaced frames; default 6 with subtitles, 12 without (+3 dense frames in the last minute)")
     args = ap.parse_args()
 
     inp = find_input_dir()
@@ -72,7 +73,13 @@ def main() -> int:
     out = Path(args.out) if args.out else inp.parent / "work" / "frames_src"
     out.mkdir(parents=True, exist_ok=True)
 
-    times = [total * (i + 0.5) / args.n for i in range(args.n)] + [max(0.0, total - 2.0)]
+    has_vtt = (inp / "prefix.vtt").exists()
+    n = args.n or (6 if has_vtt else 12)
+    times = [total * (i + 0.5) / n for i in range(n)]
+    # the last minute is where the student got stuck: sample it more densely
+    times += [max(0.0, total - s) for s in (45.0, 25.0, 10.0)]
+    times.append(max(0.0, total - 2.0))
+    times = sorted(set(round(t, 2) for t in times))
     for i, t in enumerate(times):
         p = out / f"f_{i:02d}_{int(t):04d}s.png"
         r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.2f}",
@@ -82,7 +89,8 @@ def main() -> int:
             print(r.stderr)
             return 1
         print(p)
-    print(f"clip length {total:.1f}s; last frame is ~2 s before the student's question")
+    print(f"clip length {total:.1f}s; subtitles {'present' if has_vtt else 'ABSENT'}; "
+          f"last frame is ~2 s before the student's question")
     return 0
 
 
