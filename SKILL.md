@@ -34,6 +34,8 @@ Windows 用 `python`，其他系統若沒有 `python` 指令則用 `python3`：
 python -m pip install -r askback-teacher/requirements.txt
 ```
 不需要任何 API 金鑰。ffmpeg 若系統沒有，`imageio-ffmpeg` 會自帶。若 pip 抱怨環境受管理，先建虛擬環境再裝。
+若你被指定要用某個 python 路徑或虛擬環境，下面所有 `python` 都換成那個路徑，套件也裝進那裡。
+選用：題目沒字幕又想要逐字稿時，`pip install -r askback-teacher/requirements-asr.txt` 可裝本機語音辨識（約 150 MB 模型，CPU 需數分鐘）；不裝也能完成。
 
 ### 1. 讀題
 讀 `input/case_input.json`。把 `question`、`misconception`、`context_summary`、`grade` 抄在心裡：這四樣決定整堂課。
@@ -44,7 +46,7 @@ python -m pip install -r askback-teacher/requirements.txt
   ```bash
   python askback-teacher/scripts/grab_frames.py
   ```
-  看 `work/frames_src/*.png`（**要真的打開看**）。判斷原片是手寫板書、投影片、動畫角色劇、實驗實拍還是真人講解，並記下畫面上用的符號、記法、例子。
+  先看 `work/frames_src/contact.png`（所有截圖拼成一張），需要細節再開個別的 `f_*.png`（**要真的打開看**）。判斷原片是手寫板書、投影片、動畫角色劇、實驗實拍還是真人講解，並記下畫面上用的符號、記法、例子。
 - 沒有 `prefix.vtt`：`grab_frames.py` 會自動抽更多張（12 張＋最後一分鐘加密）。再試著取得逐字稿：
   ```bash
   python askback-teacher/scripts/transcribe.py

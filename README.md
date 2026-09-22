@@ -24,7 +24,7 @@
 | `references/script-format.md` | `script.json` 格式與旁白寫法 |
 | `examples/sample/` | 虛構示範題的 `case_input.json` 與講稿 `script.json`（board 模式），只示範格式 |
 | `scripts/grab_frames.py` | 從 `input/prefix.mp4` 抽截圖，讓 agent 看原片形式與板書（無字幕時自動抽更多張） |
-| `scripts/transcribe.py` | 選用：無字幕時做語音辨識。有 `OPENAI_API_KEY` 用 Whisper API，裝了 faster-whisper 用本機，都沒有就略過 |
+| `scripts/transcribe.py` | 選用：無字幕時做語音辨識。有 `OPENAI_API_KEY` 用 Whisper API，裝了 faster-whisper（`requirements-asr.txt`）用本機，都沒有就略過 |
 | `scripts/render.py` | 講稿 → TTS → 畫面 → ffmpeg 合成 → 長度檢查 → `output/answer.mp4` |
 | `assets/fonts/NotoSansTC-VF.ttf` | 繁體中文字型（SIL OFL） |
 

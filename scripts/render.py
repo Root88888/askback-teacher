@@ -169,6 +169,8 @@ def validate(script: dict) -> tuple[list[str], list[str]]:
     est = total / WCHARS_PER_SEC + PAUSE_SEC * len(scenes)
     if total > MAX_WCHARS:
         errs.append(f"narration too long: {total:.0f} weighted chars (~{est:.0f}s). Cut to ≤ {MAX_WCHARS} (ideally 250-330).")
+    elif total > 340:
+        warns.append(f"narration is {total:.0f} weighted chars (~{est:.0f}s): close to 90 s; the voice may be sped up. 250-330 is safer.")
     elif total < MIN_WCHARS:
         warns.append(f"narration short: {total:.0f} weighted chars (~{est:.0f}s); a closing pause will pad to 30 s, but 250-330 is better teaching.")
     return errs, warns
@@ -239,7 +241,7 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
     # board's progressive reveal) but only the first `visible_lines` are drawn.
     all_lines = vis["lines"]
     weight = "Regular" if mode != "board" else "Medium"
-    base_size = 42 if mode != "cards" else 48
+    base_size = 42 if mode != "cards" else (56 if len(all_lines) <= 3 else 48)
     bottom_limit = H - 84 - 24 if vis.get("note") else H - 40
     size = base_size
     while True:  # shrink the body font until everything fits above the note band
@@ -257,9 +259,14 @@ def draw_scene(mode: str, title: str, vis: dict, visible_lines: int, out: Path) 
         if yy <= bottom_limit or size <= 28:
             break
         size -= 2
+    # cards: centre the block vertically in the free space so short cards don't look empty
+    shift = 0
+    if mode == "cards" and layout:
+        block_end = layout[-1][2] + line_h
+        shift = max(0, (bottom_limit - block_end) // 2 - 20)
     for idx, text, yy in layout:
         if idx < visible_lines:
-            d.text((margin + 20, yy), text, font=f_body, fill=t["fg"])
+            d.text((margin + 20, yy + shift), text, font=f_body, fill=t["fg"])
 
     if vis.get("note"):
         f_note = load_font(30, "Regular")

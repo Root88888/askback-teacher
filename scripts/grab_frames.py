@@ -89,6 +89,25 @@ def main() -> int:
             print(r.stderr)
             return 1
         print(p)
+    # contact sheet: every frame on one image, labelled with its timestamp
+    try:
+        from PIL import Image, ImageDraw
+        pngs = sorted(out.glob("f_*.png"))
+        cols = 4
+        tw, th = 480, 270
+        rows = (len(pngs) + cols - 1) // cols
+        sheet = Image.new("RGB", (cols * tw, rows * (th + 28)), "#202020")
+        d = ImageDraw.Draw(sheet)
+        for i, p in enumerate(pngs):
+            im = Image.open(p).convert("RGB")
+            im.thumbnail((tw, th))
+            x, y = (i % cols) * tw, (i // cols) * (th + 28)
+            sheet.paste(im, (x + (tw - im.width) // 2, y + 28))
+            d.text((x + 8, y + 6), p.stem.split("_")[-1], fill="#FFFFFF")
+        sheet.save(out / "contact.png")
+        print(out / "contact.png")
+    except Exception as e:  # the individual frames are still there
+        print(f"(contact sheet skipped: {e})")
     print(f"clip length {total:.1f}s; subtitles {'present' if has_vtt else 'ABSENT'}; "
           f"last frame is ~2 s before the student's question")
     return 0
