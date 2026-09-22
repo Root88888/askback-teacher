@@ -37,7 +37,10 @@ def main() -> int:
             import os, stat
             os.chmod(path, stat.S_IWRITE)
             func(path)
-        shutil.rmtree(box, onerror=_force_writable)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(box, onexc=_force_writable)
+        else:
+            shutil.rmtree(box, onerror=_force_writable)
     box.mkdir(parents=True)
 
     # 1) input/ exactly as the TA makes it
