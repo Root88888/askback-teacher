@@ -45,11 +45,13 @@ PAUSE_SEC = 0.35           # silence appended after each scene's narration
 RENDER_MODES = ("slides", "board", "cards")
 DEFAULT_VOICE = "zh-TW-HsiaoChenNeural"
 MAX_RATE_PCT = 30          # never speed TTS up more than this
-# Speech budget in *weighted* characters (CJK=1, latin/digit=0.5, space=0):
-# measured zh-TW edge-tts ≈ 4.2 weighted chars / s.
-WCHARS_PER_SEC = 4.2
+# Speech budget in *weighted* characters (CJK=1, latin/digit=0.5, space=0).
+# Measured zh-TW edge-tts varies 3.3-4.5 weighted chars/s depending on the text
+# (numbers and short clauses read slower), so the estimate is only a guide;
+# the fitting loop below measures real durations.
+WCHARS_PER_SEC = 3.8
 MIN_WCHARS = 120           # below this we only warn (a closing pause fixes it)
-MAX_WCHARS = 400           # above this even +30% speed cannot fit 90 s
+MAX_WCHARS = 350           # above this even +30% speed may not fit 90 s at the slow end
 MAX_LINE_W = 22            # weighted chars per visual line
 
 # Glyphs the bundled font lacks, mapped to ones it has.
@@ -168,11 +170,11 @@ def validate(script: dict) -> tuple[list[str], list[str]]:
     total = sum(wchars(s.get("narration", "")) for s in scenes if isinstance(s.get("narration"), str))
     est = total / WCHARS_PER_SEC + PAUSE_SEC * len(scenes)
     if total > MAX_WCHARS:
-        errs.append(f"narration too long: {total:.0f} weighted chars (~{est:.0f}s). Cut to ≤ {MAX_WCHARS} (ideally 250-330).")
-    elif total > 340:
-        warns.append(f"narration is {total:.0f} weighted chars (~{est:.0f}s): close to 90 s; the voice may be sped up. 250-330 is safer.")
+        errs.append(f"narration too long: {total:.0f} weighted chars (~{est:.0f}s). Cut to ≤ {MAX_WCHARS} (ideally 240-300).")
+    elif total > 300:
+        warns.append(f"narration is {total:.0f} weighted chars (~{est:.0f}s): the voice will likely be sped up to fit 90 s. 240-300 is safer.")
     elif total < MIN_WCHARS:
-        warns.append(f"narration short: {total:.0f} weighted chars (~{est:.0f}s); a closing pause will pad to 30 s, but 250-330 is better teaching.")
+        warns.append(f"narration short: {total:.0f} weighted chars (~{est:.0f}s); a closing pause will pad to 30 s, but 240-300 is better teaching.")
     return errs, warns
 
 
@@ -184,7 +186,7 @@ def print_budget(script: dict) -> None:
         total += n
         print(f"  {s.get('id', f's{i+1}'):>4}: {n:5.1f} weighted chars  (~{n / WCHARS_PER_SEC + PAUSE_SEC:4.1f}s)")
     print(f"  total {total:.0f} weighted chars ≈ {total / WCHARS_PER_SEC + PAUSE_SEC * len(scenes):.0f}s "
-          f"(target 30-90 s; ideal 250-330 chars)")
+          f"(rough guide only; target 30-90 s; ideal 240-300 chars)")
 
 
 # --------------------------------------------------------------------------- drawing
@@ -424,7 +426,10 @@ def main() -> int:
              "-f", "concat", "-safe", "0", "-i", str(fl),
              "-f", "concat", "-safe", "0", "-i", str(al),
              "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-r", str(FPS), "-pix_fmt", "yuv420p",
-             "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(out)])
+             "-c:a", "aac", "-b:a", "160k",
+             # cut exactly at the end of the narration: the repeated last image in
+             # frames.txt would otherwise leave a silent tail of several seconds
+             "-t", f"{total:.3f}", "-movflags", "+faststart", str(out)])
     if r.returncode:
         print(r.stderr); return 1
 

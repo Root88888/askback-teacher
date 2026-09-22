@@ -56,7 +56,7 @@ python -m pip install -r askback-teacher/requirements.txt
 ### 3. 備課
 讀 [references/teaching.md](references/teaching.md)（在 repo 內），照裡面的方法：
 1. 診斷：學生問的表面問題底下，錯的是哪一步推論？（`misconception` 欄位是答案，但要用你自己的話講給該年段的學生聽。）
-2. 用「接住 → 拆解 → 判準 → 套回 → 銜接」五拍寫一堂 250–330 字的小課。
+2. 用「接住 → 拆解 → 判準 → 套回 → 銜接」五拍寫一堂 240–300 字的小課。
 3. 依原片形式選 `render_mode`，並照 teaching.md 裡對應形式的指引安排畫面。
 
 ### 4. 寫講稿
@@ -90,7 +90,7 @@ python askback-teacher/scripts/render.py
 - [ ] 讀完 `prefix.vtt`（若有）並看過 `work/frames_src/` 的截圖
 - [ ] 讀過 `references/teaching.md`，用五拍結構寫講稿
 - [ ] `render_mode` 與原片形式對應（板書→board、投影片→slides、其他→cards）
-- [ ] 旁白 250–330 加權字，用詞符合 `grade`；`--check` 通過
+- [ ] 旁白 240–300 加權字，用詞符合 `grade`；`--check` 通過
 - [ ] `render.py` 回傳 0，`report.json` 的 `seconds` 在 30–90
 - [ ] 看過至少一張輸出畫面
 - [ ] 影片沒有用到 t 秒之後的內容，也沒有暗示原講者本人
