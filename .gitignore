@@ -1,0 +1,19 @@
+# 測資與產出（助教驗收時由外部提供 / 執行時生成，不進 repo）
+input/
+output/
+work/
+
+# 本機 Python 環境
+.venv-askback/
+__pycache__/
+*.pyc
+
+# 金鑰與本機設定（規定 repo 裡不放金鑰）
+.env
+.env.*
+
+# 編輯器與系統雜物
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
