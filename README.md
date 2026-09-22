@@ -27,6 +27,7 @@
 | `scripts/transcribe.py` | 選用：無字幕時做語音辨識。有 `OPENAI_API_KEY` 用 Whisper API，裝了 faster-whisper（`requirements-asr.txt`）用本機，都沒有就略過 |
 | `scripts/render.py` | 講稿 → TTS → 畫面 → ffmpeg 合成 → 長度檢查 → `output/answer.mp4` |
 | `assets/fonts/NotoSansTC-VF.ttf` | 繁體中文字型（SIL OFL） |
+| `dev/` | 開發用，**agent 不需要讀**：`make_sandbox.py` 建一個和助教驗收一樣的沙盒、`collect_run.py` 歸檔結果並列總表 |
 
 ## 輸出
 
