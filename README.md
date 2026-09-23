@@ -33,7 +33,7 @@
 
 寫在**放著 `input/` 的那一層**（工作目錄）：
 
-- `output/answer.mp4`：1280×720、30 fps、AAC 語音，右上角固定標示「AI 生成教學示範｜非原講者本人」。
+- `output/answer.mp4`：1280×720、30 fps、AAC 語音，右上角固定標示「AI 生成教學示範，非原講者本人」。
 - `output/report.json`：長度、模式、各幕秒數。
 - `work/`：中間檔（講稿 `script.json`、截圖、每幕畫面與語音）。
 

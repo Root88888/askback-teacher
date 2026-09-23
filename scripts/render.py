@@ -38,7 +38,7 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 W, H = 1280, 720
 FPS = 30
-BADGE_TEXT = "AI 生成教學示範｜非原講者本人"
+BADGE_TEXT = "AI 生成教學示範，非原講者本人"
 MIN_SEC, MAX_SEC = 30.0, 90.0
 TARGET_MAX = 86.0          # aim below the hard limit when speeding up
 PAUSE_SEC = 0.35           # silence appended after each scene's narration
