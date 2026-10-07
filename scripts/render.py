@@ -331,7 +331,8 @@ def try_clone(task: Path, script_path: Path, work: Path, timeout: int) -> list[d
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
-        print(f"[voice] cloning exceeded {timeout}s; using edge-tts")
+        print(f"[voice] cloning exceeded {timeout}s; using edge-tts. If the model was still downloading, "
+              "run `voice.py --prefetch` once and render again.")
         return None
     for line in (r.stdout or "").splitlines():
         if line.startswith("[voice]"):
@@ -377,7 +378,7 @@ def main() -> int:
     ap.add_argument("--frames-only", action="store_true", help="draw frames, skip TTS/video")
     ap.add_argument("--voice", choices=("auto", "clone", "edge"), default="auto",
                     help="auto: clone the teacher's voice when a CUDA GPU + packages exist, else edge-tts")
-    ap.add_argument("--clone-timeout", type=int, default=420, help="seconds before giving up on cloning")
+    ap.add_argument("--clone-timeout", type=int, default=600, help="seconds before giving up on cloning (first run includes model download)")
     args = ap.parse_args()
     task = find_task_dir()
     args.script = args.script or str(task / "work" / "script.json")

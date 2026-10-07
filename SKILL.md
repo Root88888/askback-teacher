@@ -40,13 +40,13 @@ python -m pip install -r askback-teacher/requirements.txt
 ```bash
 nvidia-smi
 ```
-有的話再裝克隆套件（torch 要配 CUDA 版本；下面以 CUDA 12.x 為例，不確定就照這行裝）：
+有的話，看 `nvidia-smi` 右上角的 CUDA Version：12.x 用 `cu124`，11.x 把下面的 `cu124` 改成 `cu118`。然後裝克隆套件並預先下載模型（約 3.5 GB，幾分鐘；**先跑這個再去備課**，下載會在你讀題時進行）：
 ```bash
 python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
 python -m pip install -r askback-teacher/requirements-clone.txt
-python askback-teacher/scripts/voice.py --probe
+python askback-teacher/scripts/voice.py --prefetch
 ```
-`--probe` 印出 `clone available` 就表示渲染時會自動用老師的聲音；印出 `NOT available` 也沒關係，渲染器會自動退回一般 TTS，**不要因此停下來**。沒有 GPU 就跳過這一段。第一次渲染會下載約 3.5 GB 的模型，需要網路與幾分鐘。
+印出 `clone available` 與 `models cached` 就表示渲染時會用老師的聲音。印出 `NOT available` 時**不要直接放棄**：訊息會說原因（最常見是 torch 的 CUDA 版本和驅動不合，照訊息換 wheel 重裝），修正後再跑一次 `--prefetch`；第二次仍失敗才繼續，渲染器會退回一般 TTS。完全沒有 GPU 就跳過這一段。
 選用：題目沒字幕又想要逐字稿時，`pip install -r askback-teacher/requirements-asr.txt` 可裝本機語音辨識（約 150 MB 模型，CPU 需數分鐘）；不裝也能完成。
 
 ### 1. 讀題
@@ -84,7 +84,7 @@ python askback-teacher/scripts/render.py --check
 python askback-teacher/scripts/render.py
 ```
 （預設讀 `work/script.json`、寫 `output/answer.mp4`；要指定路徑可加 `--script`、`--out`。）
-- 語音：預設 `--voice auto`，有 GPU 與克隆套件就從 `input/prefix.mp4` 切 15 秒參考音、模仿老師的聲音唸旁白；沒有就用一般 zh-TW TTS。克隆超過 7 分鐘或失敗都會自動退回一般 TTS，輸出裡會印 `[voice] ...` 說明用了哪一種。
+- 語音：預設 `--voice auto`，有 GPU 與克隆套件就從 `input/prefix.mp4` 切 15 秒參考音、模仿老師的聲音唸旁白；沒有就用一般 zh-TW TTS。克隆超過 10 分鐘或失敗都會自動退回一般 TTS，輸出裡會印 `[voice] ...` 說明用了哪一種。若訊息說是逾時或下載問題，跑一次 `voice.py --prefetch` 後重新渲染。
 - exit code 2：講稿格式不對，照訊息修。
 - exit code 3：講稿太長，連加快語速 30% 都放不進 90 秒；訊息會說要刪幾個字，改講稿後重跑。（太短不會失敗，片尾會自動停留。）
 - TTS 需要網路；失敗會自動重試三次。
@@ -104,7 +104,7 @@ python askback-teacher/scripts/render.py
 - [ ] 讀過 `references/teaching.md`，用五拍結構寫講稿
 - [ ] `render_mode` 與原片形式對應（板書→board、投影片→slides、其他→cards）
 - [ ] 旁白 240–320 加權字，用詞符合 `grade`；`--check` 通過
-- [ ] 有 GPU 時裝過 `requirements-clone.txt` 並跑過 `voice.py --probe`
+- [ ] 有 GPU 時裝過 `requirements-clone.txt`，`voice.py --prefetch` 印出 `clone available`
 - [ ] `render.py` 回傳 0，`report.json` 的 `seconds` 在 30–90，回報 `tts` 用了哪一種
 - [ ] 看過至少一張輸出畫面
 - [ ] 影片沒有用到 t 秒之後的內容，也沒有暗示原講者本人

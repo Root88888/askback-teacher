@@ -48,9 +48,21 @@ def probe() -> tuple[bool, str]:
     try:
         import torch  # type: ignore
     except ImportError:
-        return False, "torch not installed (pip install -r requirements-clone.txt)"
+        return False, "torch not installed (see SKILL.md step 0: install the CUDA torch wheel, then requirements-clone.txt)"
     if not torch.cuda.is_available():
-        return False, "no CUDA GPU"
+        drv = shutil.which("nvidia-smi")
+        if drv:
+            try:
+                out = subprocess.run([drv, "--query-gpu=name,driver_version", "--format=csv,noheader"],
+                                     capture_output=True, text=True, timeout=20).stdout.strip()
+            except Exception:
+                out = ""
+            if out:
+                return False, (f"GPU present ({out}) but torch {torch.__version__} cannot use it. "
+                               "The torch wheel does not match the driver: reinstall torch with the CUDA version "
+                               "nvidia-smi reports (12.x -> --index-url https://download.pytorch.org/whl/cu124, "
+                               "11.x -> .../whl/cu118), then run --probe again.")
+        return False, "no CUDA GPU (nvidia-smi not found)"
     for mod in ("qwen_tts", "faster_whisper", "soundfile"):
         try:
             __import__(mod)
@@ -128,7 +140,8 @@ def synthesize(scenes: list[dict], ref_wav: Path, ref_text: str, out_dir: Path, 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--probe", action="store_true")
+    ap.add_argument("--probe", action="store_true", help="check GPU + packages; with --prefetch also download the models")
+    ap.add_argument("--prefetch", action="store_true", help="download Qwen3-TTS and whisper-small into the cache now")
     ap.add_argument("--video")
     ap.add_argument("--script")
     ap.add_argument("--out-dir")
@@ -137,8 +150,15 @@ def main() -> int:
     a = ap.parse_args()
 
     ok, why = probe()
-    if a.probe:
+    if a.probe or a.prefetch:
         print(("clone available: " if ok else "clone NOT available: ") + why)
+        if ok and a.prefetch:
+            t0 = time.time()
+            from huggingface_hub import snapshot_download  # type: ignore
+            snapshot_download(a.model)
+            from faster_whisper import WhisperModel  # type: ignore
+            WhisperModel("small", device="cpu", compute_type="int8")
+            print(f"models cached in {time.time()-t0:.0f}s")
         return 0 if ok else 1
     if not ok:
         print(f"[voice] cannot clone: {why}")

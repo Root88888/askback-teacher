@@ -17,3 +17,12 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 影音產物與模型快取，永遠不進 repo
+*.mp4
+*.wav
+*.mp3
+hf_cache/
+runs/
+runs_clone/
+sandboxes/
