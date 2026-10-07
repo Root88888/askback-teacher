@@ -35,6 +35,18 @@ python -m pip install -r askback-teacher/requirements.txt
 ```
 不需要任何 API 金鑰。ffmpeg 若系統沒有，`imageio-ffmpeg` 會自帶。若 pip 抱怨環境受管理，先建虛擬環境再裝。
 若你被指定要用某個 python 路徑或虛擬環境，下面所有 `python` 都換成那個路徑，套件也裝進那裡。
+
+**聲音模仿（有 NVIDIA GPU 時必做）。** 這份作業的目標之一是讓旁白聽起來像原影片的老師。先確認有沒有 GPU：
+```bash
+nvidia-smi
+```
+有的話再裝克隆套件（torch 要配 CUDA 版本；下面以 CUDA 12.x 為例，不確定就照這行裝）：
+```bash
+python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+python -m pip install -r askback-teacher/requirements-clone.txt
+python askback-teacher/scripts/voice.py --probe
+```
+`--probe` 印出 `clone available` 就表示渲染時會自動用老師的聲音；印出 `NOT available` 也沒關係，渲染器會自動退回一般 TTS，**不要因此停下來**。沒有 GPU 就跳過這一段。第一次渲染會下載約 3.5 GB 的模型，需要網路與幾分鐘。
 選用：題目沒字幕又想要逐字稿時，`pip install -r askback-teacher/requirements-asr.txt` 可裝本機語音辨識（約 150 MB 模型，CPU 需數分鐘）；不裝也能完成。
 
 ### 1. 讀題
@@ -72,12 +84,13 @@ python askback-teacher/scripts/render.py --check
 python askback-teacher/scripts/render.py
 ```
 （預設讀 `work/script.json`、寫 `output/answer.mp4`；要指定路徑可加 `--script`、`--out`。）
+- 語音：預設 `--voice auto`，有 GPU 與克隆套件就從 `input/prefix.mp4` 切 15 秒參考音、模仿老師的聲音唸旁白；沒有就用一般 zh-TW TTS。克隆超過 7 分鐘或失敗都會自動退回一般 TTS，輸出裡會印 `[voice] ...` 說明用了哪一種。
 - exit code 2：講稿格式不對，照訊息修。
 - exit code 3：講稿太長，連加快語速 30% 都放不進 90 秒；訊息會說要刪幾個字，改講稿後重跑。（太短不會失敗，片尾會自動停留。）
 - TTS 需要網路；失敗會自動重試三次。
 
 ### 6. 驗收
-- 讀 `output/report.json`：`seconds` 在 30–90 之間。
+- 讀 `output/report.json`：`seconds` 在 30–90 之間；`tts` 欄位是 `qwen3-tts-clone`（老師的聲音）或 `edge-tts`（一般聲音），回報時要說明是哪一種。
 - 打開 `work/frames/` 裡任一張 png 看一眼：字有沒有超出畫面、符號有沒有變成方框。
 - 回頭對照 `question`：這支影片有沒有**直接回答他問的那件事**？有沒有用到 t 秒之後的內容？
 
@@ -91,14 +104,15 @@ python askback-teacher/scripts/render.py
 - [ ] 讀過 `references/teaching.md`，用五拍結構寫講稿
 - [ ] `render_mode` 與原片形式對應（板書→board、投影片→slides、其他→cards）
 - [ ] 旁白 240–320 加權字，用詞符合 `grade`；`--check` 通過
-- [ ] `render.py` 回傳 0，`report.json` 的 `seconds` 在 30–90
+- [ ] 有 GPU 時裝過 `requirements-clone.txt` 並跑過 `voice.py --probe`
+- [ ] `render.py` 回傳 0，`report.json` 的 `seconds` 在 30–90，回報 `tts` 用了哪一種
 - [ ] 看過至少一張輸出畫面
 - [ ] 影片沒有用到 t 秒之後的內容，也沒有暗示原講者本人
 
 ## 硬規則（評分標準，不可省略）
 
 1. 長度 30–90 秒，有畫面也有語音，全程繁體中文。
-2. 每一幕右上角固定顯示「AI 生成教學示範，非原講者本人」（渲染器自動加，不要拿掉）。只用 TTS，不模仿原講者。
+2. 每一幕右上角固定顯示「AI 生成教學示範，非原講者本人」（渲染器自動加，不要拿掉）。旁白以**模仿原影片老師的聲音**為目標（課程已授權，僅限課堂研究）；做不到時用一般 TTS，不可省略語音。
 3. 只根據提問時間之前的內容教學。**以字幕／截圖／`context_summary` 為準**：`misconception` 欄位是助教寫的診斷，裡面若提到 t 秒之後才會教的判準或名詞，不能拿來當主要工具，最多說「等一下影片會講」。
 4. 延續原影片的教法：講解順序、舉例方式、符號記法與節奏要對得上原片。
 5. 內容必須正確。數學要自己驗算，科學要確認沒有似是而非的說法。
@@ -108,4 +122,5 @@ python askback-teacher/scripts/render.py
 - `No CJK font found`：repo 的 `assets/fonts/NotoSansTC-VF.ttf` 不見了，重新 clone。
 - TTS 三次都失敗：檢查網路；可換 `voice` 為 `zh-TW-YunJheNeural` 再試。
 - 畫面出現方框：該符號字型沒有，改用 `references/script-format.md` 列出的符號。
+- 克隆失敗（`[voice] cloning failed`）：常見原因是 torch 的 CUDA 版本不合或模型下載逾時。影片仍會用一般 TTS 產出，先交件；有時間再重試一次 `render.py`。
 - 子代理：若你把工作分給子代理，prompt 必須明說「先完整讀 SKILL.md」。

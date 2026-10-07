@@ -318,6 +318,55 @@ def synth_all(ff: str, scenes: list[dict], voice: str, rate_pct: int, audio_dir:
     return out
 
 
+# --------------------------------------------------------------------------- voice cloning (optional layer)
+def try_clone(task: Path, script_path: Path, work: Path, timeout: int) -> list[dict] | None:
+    """Run scripts/voice.py in a subprocess. Returns clip metadata or None (then caller falls back)."""
+    video = task / "input" / "prefix.mp4"
+    if not video.exists():
+        print("[voice] input/prefix.mp4 not found; using edge-tts")
+        return None
+    out_dir = work / "audio_clone"
+    cmd = [sys.executable, str(ROOT / "scripts" / "voice.py"), "--video", str(video),
+           "--script", str(script_path), "--out-dir", str(out_dir)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"[voice] cloning exceeded {timeout}s; using edge-tts")
+        return None
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("[voice]"):
+            print("  " + line)
+    if r.returncode != 0:
+        tail = (r.stderr or "").strip().splitlines()[-3:]
+        print("[voice] cloning failed; using edge-tts" + (": " + " | ".join(tail) if tail else ""))
+        return None
+    meta = json.loads((out_dir / "ref.json").read_text(encoding="utf-8"))
+    return meta
+
+
+def fit_clone(ff: str, clips: list[dict], audio_dir: Path) -> tuple[list[tuple[Path, float]], float, float]:
+    """Normalise cloned clips to 24 kHz mono with scene pauses; speed up (<=1.3x) or pad to 30-90 s."""
+    raw = []
+    for c in clips:
+        raw.append((Path(c["wav"]), media_duration(ff, Path(c["wav"]))))
+    total = sum(d for _, d in raw) + PAUSE_SEC * len(raw)
+    tempo = 1.0
+    if total > MAX_SEC:
+        tempo = min(1.3, total / TARGET_MAX)
+    tail_pad = (MIN_SEC - total) + 1.0 if total / tempo < MIN_SEC else 0.0
+    out = []
+    for i, (src, _) in enumerate(raw):
+        wav = audio_dir / f"{clips[i]['id']}.wav"
+        pad = PAUSE_SEC + (tail_pad if i == len(raw) - 1 else 0.0)
+        af = (f"atempo={tempo:.3f}," if tempo != 1.0 else "") + f"apad=pad_dur={pad:.2f}"
+        r = run([ff, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-af", af,
+                 "-ar", "24000", "-ac", "1", str(wav)])
+        if r.returncode:
+            raise RuntimeError(r.stderr)
+        out.append((wav, media_duration(ff, wav)))
+    return out, tempo, tail_pad
+
+
 # --------------------------------------------------------------------------- main
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -326,6 +375,9 @@ def main() -> int:
     ap.add_argument("--work", default=None, help="scratch dir for frames/audio (default: <task dir>/work)")
     ap.add_argument("--check", action="store_true", help="validate script only")
     ap.add_argument("--frames-only", action="store_true", help="draw frames, skip TTS/video")
+    ap.add_argument("--voice", choices=("auto", "clone", "edge"), default="auto",
+                    help="auto: clone the teacher's voice when a CUDA GPU + packages exist, else edge-tts")
+    ap.add_argument("--clone-timeout", type=int, default=420, help="seconds before giving up on cloning")
     args = ap.parse_args()
     task = find_task_dir()
     args.script = args.script or str(task / "work" / "script.json")
@@ -375,9 +427,26 @@ def main() -> int:
         print(f"frames written to {work/'frames'}")
         return 0
 
-    # 2) speech, with automatic length fitting
+    # 2) speech: cloned teacher voice when possible, else edge-tts with automatic length fitting
     rate_pct, tail_pad = 0, 0.0
+    tts_engine, clone_meta, tempo = "edge-tts", None, 1.0
+    audio = None
+    if args.voice in ("auto", "clone"):
+        print(f"voice={args.voice}: trying to clone the teacher's voice (timeout {args.clone_timeout}s)")
+        clone_meta = try_clone(task, Path(args.script), work, args.clone_timeout)
+        if clone_meta:
+            audio, tempo, tail_pad = fit_clone(ff, clone_meta["clips"], work / "audio")
+            tts_engine = "qwen3-tts-clone"
+            total = sum(d for _, d in audio)
+            print(f"  cloned speech total {total:.1f}s" + (f" (tempo x{tempo:.2f})" if tempo != 1.0 else "")
+                  + (f" closing pause={tail_pad:.1f}s" if tail_pad else ""))
+            if total > MAX_SEC:
+                print(f"TOO LONG: {total:.1f}s even at x1.3 speed. Cut about "
+                      f"{int((total - TARGET_MAX) * WCHARS_PER_SEC) + 10} characters of narration and re-render.")
+                return 3
     for attempt in range(3):
+        if audio is not None:
+            break
         print(f"TTS voice={voice} rate={rate_pct:+d}%" + (f" closing pause={tail_pad:.1f}s" if tail_pad else ""))
         audio = synth_all(ff, scenes, voice, rate_pct, work / "audio", tail_pad)
         total = sum(d for _, d in audio)
@@ -437,7 +506,11 @@ def main() -> int:
 
     total = media_duration(ff, out)
     report = {"output": str(out), "script": str(Path(args.script)), "case_id": script.get("case_id"),
-              "title": title, "voice": voice, "tts_rate": f"{rate_pct:+d}%", "closing_pause_s": round(tail_pad, 2),
+              "title": title, "tts": tts_engine,
+              "voice": (clone_meta["model"] if clone_meta else voice),
+              "voice_ref": ({"start_s": clone_meta["ref"]["start_s"], "seconds": clone_meta["ref"]["seconds"],
+                             "ref_text": clone_meta["ref_text"]} if clone_meta else None),
+              "tts_rate": (f"x{tempo:.2f}" if clone_meta else f"{rate_pct:+d}%"), "closing_pause_s": round(tail_pad, 2),
               "seconds": round(total, 2), "render_mode": mode, "scenes": scene_report, "badge": BADGE_TEXT}
     (out.parent / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"wrote {out}  ({total:.1f} s)")

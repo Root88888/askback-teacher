@@ -1,0 +1,8 @@
+# Voice cloning (needs a CUDA GPU with >= 8 GB; Python 3.10-3.12).
+# Install torch FIRST with the CUDA wheel for your driver, e.g.
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+# then:  pip install -r requirements-clone.txt
+qwen-tts>=0.1.1
+faster-whisper>=1.2
+soundfile>=0.12
+numpy
