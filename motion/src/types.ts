@@ -30,6 +30,7 @@ export type FrameItem = {
 	caption: string;
 	crop: Box | null;
 	zoomAt: number;
+	aspect?: number; // width / height of the source frame
 };
 
 export type MarkItem = {

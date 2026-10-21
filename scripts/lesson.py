@@ -475,8 +475,11 @@ def run_v2(script: dict, args, task: Path) -> int:
                     tsec = float(it["t"])
                     name = f"frames/{it['id']}.jpg"
                     extract_frame(ff, video, min(tsec, (prefix_dur or tsec) - 0.05), pub / name)
+                    from PIL import Image as _Im
+                    with _Im.open(pub / name) as _im:
+                        aspect = round(_im.width / _im.height, 4)
                     zoom_at = cue(it.get("zoom_at"), 0) if it.get("zoom_at") else appear + 0.7
-                    o.update(src=name, caption=it.get("caption") or f"原片 {mmss(tsec)}",
+                    o.update(src=name, caption=it.get("caption") or f"原片 {mmss(tsec)}", aspect=aspect,
                              crop=it.get("crop"), zoomAt=round(zoom_at, 3))
                 elif typ == "mark":
                     tgt = next((x for x in items_out if x["id"] == it["target"]), None)
@@ -755,18 +758,20 @@ def render_pillow(props: dict, pub: Path, work: Path, out: Path, ff: str) -> Non
             x0, y = (64, 175)
             if frames:
                 fr = frames[-1]
-                im = Image.open(pub / fr["src"]).convert("RGB").resize((667, 375))
+                fh = 375
+                fw = int(round(fh * fr.get("aspect", 16 / 9)))
+                im = Image.open(pub / fr["src"]).convert("RGB").resize((fw, fh))
                 img.paste(im, (64, 175))
                 for m in vis:
                     if m["type"] == "mark" and m["target"] == fr["id"]:
                         if m.get("box"):
                             bx = m["box"]
-                            r = [64 + bx[0] * 667, 175 + bx[1] * 375, 64 + (bx[0] + bx[2]) * 667, 175 + (bx[1] + bx[3]) * 375]
+                            r = [64 + bx[0] * fw, 175 + bx[1] * fh, 64 + (bx[0] + bx[2]) * fw, 175 + (bx[1] + bx[3]) * fh]
                             (d.ellipse if m["shape"] == "circle" else d.rectangle)(r, outline=pal["accent"], width=5)
                         elif m.get("from") and m.get("to"):
-                            d.line([64 + m["from"][0] * 667, 175 + m["from"][1] * 375, 64 + m["to"][0] * 667,
-                                    175 + m["to"][1] * 375], fill=pal["accent"], width=5)
-                x0 = 760
+                            d.line([64 + m["from"][0] * fw, 175 + m["from"][1] * fh, 64 + m["to"][0] * fw,
+                                    175 + m["to"][1] * fh], fill=pal["accent"], width=5)
+                x0 = 64 + fw + 30
             for i in vis:
                 if i["type"] not in ("text", "math"):
                     continue

@@ -348,7 +348,7 @@ const TextOrMath: React.FC<{
 };
 
 const FramePanel: React.FC<{item: FrameItem; marks: MarkItem[]; theme: Theme; t: number; w: number}> = ({item, marks, theme, t, w}) => {
-	const h = Math.round((w * 9) / 16);
+	const h = Math.round(w / (item.aspect ?? 16 / 9));
 	const dt = t - item.appear;
 	const inP = interpolate(dt, [0, 0.45], [0, 1], {...clamp, easing: Easing.out(Easing.cubic)});
 	// zoom into the crop region
@@ -480,7 +480,7 @@ const SceneView: React.FC<{scene: Scene; theme: Theme; style: Style; t: number; 
 				<div style={{position: 'absolute', left: MARGIN, top: 250, right: MARGIN, bottom: 200, display: 'flex', gap: 56, alignItems: 'flex-start'}}>
 					<div style={{flex: 'none', width: 1000}}>
 						{activeFrame ? (
-							<FramePanel item={activeFrame} marks={marks.filter((m) => m.target === activeFrame.id)} theme={theme} t={t} w={1000} />
+							<FramePanel item={activeFrame} marks={marks.filter((m) => m.target === activeFrame.id)} theme={theme} t={t} w={Math.round(Math.min(1000, 562 * (activeFrame.aspect ?? 16 / 9)))} />
 						) : (
 							<div style={{width: 1000, height: 562}} />
 						)}
