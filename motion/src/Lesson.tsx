@@ -366,6 +366,7 @@ const FramePanel: React.FC<{item: FrameItem; marks: MarkItem[]; theme: Theme; t:
 		ty = Math.min(0, Math.max(h - h * s, h / 2 - cy * s));
 	}
 	return (
+		<div style={{width: w, opacity: inP, transform: `scale(${0.96 + 0.04 * inP})`}}>
 		<div
 			style={{
 				position: 'relative',
@@ -375,8 +376,6 @@ const FramePanel: React.FC<{item: FrameItem; marks: MarkItem[]; theme: Theme; t:
 				overflow: 'hidden',
 				background: theme.panel,
 				boxShadow: '0 18px 40px rgba(0,0,0,0.35)',
-				opacity: inP,
-				transform: `scale(${0.96 + 0.04 * inP})`,
 			}}
 		>
 			<div style={{position: 'absolute', left: 0, top: 0, width: w, height: h, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty}px) scale(${s})`}}>
@@ -390,7 +389,7 @@ const FramePanel: React.FC<{item: FrameItem; marks: MarkItem[]; theme: Theme; t:
 						);
 					}
 					const b = m.box ?? [0.1, 0.1, 0.8, 0.8];
-					const pad = m.shape === 'circle' ? 0.12 : 0.04;
+					const pad = m.shape === 'circle' ? 0.22 : 0.05;
 					const bw = b[2] * w;
 					const bh = b[3] * h;
 					return (
@@ -399,20 +398,23 @@ const FramePanel: React.FC<{item: FrameItem; marks: MarkItem[]; theme: Theme; t:
 					);
 				})}
 			</div>
+		</div>
 			<div
 				style={{
-					position: 'absolute',
-					left: 16,
-					bottom: 14,
-					padding: '6px 14px',
+					marginTop: 14,
+					display: 'inline-flex',
+					alignItems: 'center',
+					gap: 10,
+					padding: '6px 16px',
 					borderRadius: 8,
-					background: 'rgba(0,0,0,0.65)',
+					background: 'rgba(0,0,0,0.62)',
 					color: '#fff',
 					fontFamily: 'ABSans',
-					fontSize: 24,
+					fontSize: 26,
 					fontWeight: 600,
 				}}
 			>
+				<Icon kind="play" size={22} color="#fff" />
 				{item.caption}
 			</div>
 		</div>

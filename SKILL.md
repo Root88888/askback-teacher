@@ -34,13 +34,13 @@ python -m pip install -r askback-teacher/requirements.txt
 ```
 這會一併裝好 Node.js（動畫引擎需要）。第一次渲染會自動安裝動畫套件與無頭瀏覽器，約需 1–3 分鐘與網路。不需要任何 API 金鑰。
 
-**聲音模仿（有 NVIDIA GPU 時必做）。** 先看 `nvidia-smi` 右上角的 CUDA Version：12.x 用 `cu124`，11.x 把 `cu124` 改成 `cu118`：
+**聲音模仿（有顯示記憶體 8 GB 以上的 NVIDIA GPU 時必做）。** 先跑 `nvidia-smi`：顯示記憶體小於 8 GB（例如筆電的 2–4 GB 顯卡）或沒有 GPU 就跳過這一段。右上角 CUDA Version 是 12 或更新（含 13.x）用 `cu124`，11.x 把 `cu124` 改成 `cu118`：
 ```bash
 python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
 python -m pip install -r askback-teacher/requirements-clone.txt
 python askback-teacher/scripts/voice.py --prefetch
 ```
-印出 `clone available` 與 `models cached` 就表示渲染時會用老師的聲音。印出 `NOT available` 時照訊息修正（最常見是 torch 的 CUDA 版本不合）再跑一次；第二次仍失敗才繼續，渲染器會退回一般語音。沒有 GPU 就跳過這一段。
+印出 `clone available` 與 `models cached` 就表示渲染時會用老師的聲音。印出 `NOT available` 時照訊息修正（最常見是 torch 的 CUDA 版本不合）再跑一次；第二次仍失敗才繼續，渲染器會退回一般語音。
 
 ### 1. 讀題
 讀 `input/case_input.json`。`question`、`misconception`、`context_summary`、`grade` 決定整堂課。
@@ -60,7 +60,7 @@ python askback-teacher/scripts/voice.py --prefetch
 - 沒有字幕時可試 `python askback-teacher/scripts/transcribe.py`；沒有後端會說明並正常結束，**不是錯誤**，用 `context_summary` 加截圖照樣能寫。
 
 ### 3. 備課
-讀 [references/teaching.md](references/teaching.md)：診斷迷思，用「接住 → 拆解 → 判準 → 套回 → 銜接」五拍寫 240–300 字的旁白，依原片形式選 `style`。
+讀 [references/teaching.md](references/teaching.md)：診斷迷思，用「接住 → 拆解 → 判準 → 套回 → 銜接」五拍寫 240–290 字的旁白（片頭片尾另佔約 6 秒），依原片形式選 `style`。
 
 ### 4. 分鏡
 讀 [references/storyboard.md](references/storyboard.md) 與 [references/script-format.md](references/script-format.md)，把旁白拆成「拍」，替每一拍配上畫面：哪個字說出口時出現什麼（`at`）、圈哪裡（`mark`）、哪個詞要亮（`emphasize`）、放哪一格原片（`frame`）。寫到 `work/script.json`，格式可參考 repo 內的 `examples/sample/script.json`（虛構題，不要抄內容）。寫完先驗格式：
@@ -93,7 +93,7 @@ python askback-teacher/scripts/render.py
 
 - [ ] 讀完 `case_input.json`，找出 `misconception`
 - [ ] 讀完 `prefix.vtt`（若有），看過 `contact.png` 與至少一張 `grid/` 格線截圖
-- [ ] 讀過 `teaching.md`、`storyboard.md`，旁白 240–300 加權字、五拍結構、用詞符合 `grade`
+- [ ] 讀過 `teaching.md`、`storyboard.md`，旁白 240–290 加權字、五拍結構、用詞符合 `grade`
 - [ ] 至少一幕放原片截圖並圈出學生卡住時看的東西；每個畫面元素用 `at` 綁在旁白上
 - [ ] `--check` 通過且沒有 `at`／`emphasize` 找不到的警告
 - [ ] 有 GPU 時做過聲音模仿的環境設定

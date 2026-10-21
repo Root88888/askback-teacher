@@ -45,8 +45,8 @@ STYLES = ("board", "slides", "cards")
 ROLES = ("line", "key", "wrong", "right", "note")
 SHAPES = ("circle", "box", "underline", "arrow", "strike")
 PUNCT = set("，。！？；：、,.!?;:「」『』（）()…—～~ \"'“”‘’《》〈〉")
-MAX_WCHARS_V2 = 350
-WARN_WCHARS_V2 = 320
+MAX_WCHARS_V2 = 330
+WARN_WCHARS_V2 = 295
 DEFAULT_VOICE = "zh-TW-HsiaoChenNeural"
 
 
@@ -148,11 +148,11 @@ def validate(script: dict, prefix_dur: float | None) -> tuple[list[str], list[st
         if n_frame > 2:
             errs.append(f"{tag} shows {n_frame} frames; max 2 per scene")
     if total > MAX_WCHARS_V2:
-        errs.append(f"narration too long: {total:.0f} weighted chars; cut to ≤ {MAX_WCHARS_V2} (ideally 240-300)")
+        errs.append(f"narration too long: {total:.0f} weighted chars; cut to ≤ {MAX_WCHARS_V2} (ideally 240-290)")
     elif total > WARN_WCHARS_V2:
-        warns.append(f"narration is {total:.0f} weighted chars; the voice may be sped up. 240-300 is safer")
+        warns.append(f"narration is {total:.0f} weighted chars; the video will be close to 90 s and may be sped up; 240-290 is safer")
     elif total < 150:
-        warns.append(f"narration is only {total:.0f} weighted chars; 240-300 makes a fuller lesson")
+        warns.append(f"narration is only {total:.0f} weighted chars; 240-290 makes a fuller lesson")
     if frames_used == 0:
         warns.append("no original-video frame is shown; showing the moment the student got stuck usually helps")
     return errs, warns
@@ -299,7 +299,8 @@ def chunk_ranges(text: str, limit: int = 20) -> list[list[int]]:
     chunks, start, last_p = [], 0, -1
     chars = list(text)
     for i, c in enumerate(chars):
-        if c in "，。！？；：、,.!?;:":
+        between_digits = 0 < i < len(chars) - 1 and chars[i - 1].isdigit() and chars[i + 1].isdigit()
+        if c in "，。！？；：、,.!?;:" and not between_digits:
             last_p = i
             if i - start + 1 >= 8:
                 chunks.append([start, i + 1]); start = i + 1; last_p = -1
