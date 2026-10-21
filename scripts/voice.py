@@ -113,6 +113,18 @@ def extract_reference(video: Path, out_dir: Path, seconds: float = REF_SECONDS, 
     return {"ref_wav": str(ref), "start_s": start, "seconds": w}
 
 
+def _load_ecapa(savedir: Path, device: str):
+    from speechbrain.inference.speaker import EncoderClassifier  # type: ignore
+    kw = {}
+    try:  # copy instead of symlink: symlinks need admin rights on Windows
+        from speechbrain.utils.fetching import LocalStrategy  # type: ignore
+        kw["local_strategy"] = LocalStrategy.COPY
+    except Exception:
+        pass
+    return EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb", savedir=str(savedir),
+                                          run_opts={"device": device}, **kw)
+
+
 def select_reference_by_speaker(video: Path, out_dir: Path, target: float = 13.0, max_len: float = 15.0,
                                  skip_head: float = SKIP_HEAD, device: str = "cuda") -> dict:
     """Pick 10-15 s spoken by the main speaker (most talk time), preferring segments near t."""
@@ -142,8 +154,7 @@ def select_reference_by_speaker(video: Path, out_dir: Path, target: float = 13.0
             wins.append((ri, t, min(b, t + win)))
             t += hop
     savedir = Path(os.environ.get("HF_HOME", str(Path.home() / ".cache" / "huggingface"))) / "speechbrain-ecapa"
-    enc = EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb", savedir=str(savedir),
-                                         run_opts={"device": device})
+    enc = _load_ecapa(savedir, device)
     n = int(win * sr)
     embs = []
     with torch.no_grad():
@@ -305,7 +316,7 @@ def main() -> int:
             try:
                 from speechbrain.inference.speaker import EncoderClassifier  # type: ignore
                 savedir = Path(os.environ.get("HF_HOME", str(Path.home() / ".cache" / "huggingface"))) / "speechbrain-ecapa"
-                EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb", savedir=str(savedir))
+                _load_ecapa(savedir, "cpu")
             except Exception as e:
                 print(f"(speaker model not cached: {e}; reference selection will use the energy window)")
             print(f"models cached in {time.time()-t0:.0f}s")
