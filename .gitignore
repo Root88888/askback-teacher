@@ -26,3 +26,7 @@ hf_cache/
 runs/
 runs_clone/
 sandboxes/
+
+# animation engine dependencies (installed by render.py / npm ci)
+motion/node_modules/
+motion/out/

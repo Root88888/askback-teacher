@@ -6,3 +6,6 @@ qwen-tts>=0.1.1
 faster-whisper>=1.2
 soundfile>=0.12
 numpy
+speechbrain>=1.0
+scikit-learn
+scipy

@@ -56,12 +56,34 @@ def duration(ff: str, path: Path) -> float:
     return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
 
 
+def grid_version(p: Path) -> Path:
+    """Copy of a frame with a labelled 0-1 grid, so positions can be read as [x, y, w, h]."""
+    from PIL import Image, ImageDraw
+    im = Image.open(p).convert("RGB")
+    w, h = im.size
+    d = ImageDraw.Draw(im, "RGBA")
+    for k in range(1, 10):
+        x, y = w * k / 10, h * k / 10
+        d.line([x, 0, x, h], fill=(255, 235, 59, 150), width=1)
+        d.line([0, y, w, y], fill=(255, 235, 59, 150), width=1)
+        for (tx, ty, lab) in ((x + 3, 2, f".{k}"), (2, y + 2, f".{k}")):
+            d.rectangle([tx - 1, ty - 1, tx + 18, ty + 11], fill=(0, 0, 0, 170))
+            d.text((tx, ty), lab, fill=(255, 235, 59, 255))
+    gdir = p.parent / "grid"
+    gdir.mkdir(exist_ok=True)
+    gp = gdir / p.name
+    im.save(gp)
+    return gp
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", default=None, help="default: <input dir>/prefix.mp4")
     ap.add_argument("--out", default=None, help="default: <dir containing input/>/work/frames_src")
     ap.add_argument("--n", type=int, default=None,
                     help="evenly spaced frames; default 6 with subtitles, 12 without (+3 dense frames in the last minute)")
+    ap.add_argument("--at", type=float, nargs="+", default=None,
+                    help="grab these exact seconds instead (e.g. --at 88 91.5); always writes a grid version too")
     args = ap.parse_args()
 
     inp = find_input_dir()
@@ -74,6 +96,18 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     has_vtt = (inp / "prefix.vtt").exists()
+    if args.at:
+        times = sorted(set(round(min(max(0.0, t), total - 0.05), 2) for t in args.at))
+        for t in times:
+            p = out / f"at_{t:07.2f}s.png"
+            r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", str(video),
+                                "-frames:v", "1", "-vf", "scale=960:-2", str(p)], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace")
+            if r.returncode:
+                print(r.stderr)
+                return 1
+            print(grid_version(p))
+        return 0
     n = args.n or (6 if has_vtt else 12)
     times = [total * (i + 0.5) / n for i in range(n)]
     # the last minute is where the student got stuck: sample it more densely
@@ -89,6 +123,7 @@ def main() -> int:
             print(r.stderr)
             return 1
         print(p)
+        grid_version(p)
     # contact sheet: every frame on one image, labelled with its timestamp
     try:
         from PIL import Image, ImageDraw

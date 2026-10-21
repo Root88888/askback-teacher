@@ -379,6 +379,8 @@ def main() -> int:
     ap.add_argument("--voice", choices=("auto", "clone", "edge"), default="auto",
                     help="auto: clone the teacher's voice when a CUDA GPU + packages exist, else edge-tts")
     ap.add_argument("--clone-timeout", type=int, default=600, help="seconds before giving up on cloning (first run includes model download)")
+    ap.add_argument("--no-motion", action="store_true", help="v2 scripts: skip Remotion, use the Pillow fallback")
+    ap.add_argument("--motion-timeout", type=int, default=900, help="v2 scripts: seconds before giving up on Remotion")
     args = ap.parse_args()
     task = find_task_dir()
     args.script = args.script or str(task / "work" / "script.json")
@@ -389,6 +391,9 @@ def main() -> int:
         return 1
 
     script = json.loads(Path(args.script).read_text(encoding="utf-8"))
+    from lesson import is_v2, run_v2  # beat-level storyboard (current format)
+    if is_v2(script):
+        return run_v2(script, args, task)
     errs, warns = validate(script)
     print(f"script: {args.script}")
     print_budget(script)

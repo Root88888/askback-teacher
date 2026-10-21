@@ -1,3 +1,4 @@
 imageio-ffmpeg>=0.5
-edge-tts>=7.0
+edge-tts>=7.3.1
 Pillow>=10.0
+nodejs-wheel-binaries>=22.0
