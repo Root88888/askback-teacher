@@ -381,6 +381,8 @@ def main() -> int:
     ap.add_argument("--clone-timeout", type=int, default=600, help="seconds before giving up on cloning (first run includes model download)")
     ap.add_argument("--no-motion", action="store_true", help="v2 scripts: skip Remotion, use the Pillow fallback")
     ap.add_argument("--motion-timeout", type=int, default=900, help="v2 scripts: seconds before giving up on Remotion")
+    ap.add_argument("--preview", type=float, nargs="+", default=None,
+                    help="v2 scripts: only render still frames at these seconds into work/preview/ (fast check)")
     args = ap.parse_args()
     task = find_task_dir()
     args.script = args.script or str(task / "work" / "script.json")

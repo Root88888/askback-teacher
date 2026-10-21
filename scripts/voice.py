@@ -350,7 +350,7 @@ def main() -> int:
             print("[voice] reference transcript too short; giving up")
             return 1
         clips = synthesize_items(items, Path(ref["ref_wav"]), ref_text, out_dir, a.model, asr)
-        meta = {"model": a.model, "ref": ref, "ref_text": ref_text, "clips": clips,
+        meta = {"model": a.model, "ref": ref, "ref_text": ref_text, "clips": clips, "items": items,
                 "total_seconds": round(time.time() - t0, 1)}
         (out_dir / "voice.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"[voice] done in {meta['total_seconds']}s")

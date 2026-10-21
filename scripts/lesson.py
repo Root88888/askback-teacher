@@ -221,7 +221,17 @@ def clone_synth(task: Path, beats: list[dict], work: Path, timeout: int) -> dict
         return None
     out_dir = work / "voice"
     items = work / "voice_items.json"
-    items.write_text(json.dumps([{"id": b["id"], "text": b["say"]} for b in beats], ensure_ascii=False), encoding="utf-8")
+    item_list = [{"id": b["id"], "text": b.get("tts") or b["say"]} for b in beats]
+    cached = out_dir / "voice.json"
+    if cached.exists():  # same narration as last time (e.g. after --preview): reuse the cloned audio
+        try:
+            meta = json.loads(cached.read_text(encoding="utf-8"))
+            if meta.get("items") == item_list and all(Path(c["wav"]).exists() for c in meta["clips"]):
+                print("[voice] narration unchanged; reusing the cloned audio from the previous run")
+                return meta
+        except Exception:
+            pass
+    items.write_text(json.dumps(item_list, ensure_ascii=False), encoding="utf-8")
     cmd = [sys.executable, str(ROOT / "scripts" / "voice.py"), "--video", str(video), "--items", str(items),
            "--out-dir", str(out_dir), "--t", str(media_duration(ffmpeg_path(), video))]
     try:
@@ -389,7 +399,7 @@ def run_v2(script: dict, args, task: Path) -> int:
             wav = work / "audio" / f"{b['id']}.wav"
             if tts == "edge-tts":
                 mp3 = work / "audio" / f"{b['id']}.mp3"
-                words = edge_synth(b["say"], voice, rate, mp3)
+                words = edge_synth(b.get("tts") or b["say"], voice, rate, mp3)
                 d = to_wav(ff, mp3, wav)
                 b["_words"] = words
             else:
@@ -540,6 +550,8 @@ def run_v2(script: dict, args, task: Path) -> int:
     props_path.write_text(json.dumps(props, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"timeline: {duration:.1f}s ({len(scenes_out)} scenes, {len(beats)} beats) -> {props_path}")
 
+    if getattr(args, "preview", None):
+        return render_preview(props_path, pub, work / "preview", args.preview, duration)
     out.parent.mkdir(parents=True, exist_ok=True)
     renderer = "remotion"
     ok = False
@@ -600,23 +612,13 @@ def npm_cli(node: str) -> list[str] | None:
 
 def render_remotion(props_path: Path, pub: Path, out: Path, timeout: int) -> bool:
     motion = ROOT / "motion"
-    node = node_exe()
+    node, env = _motion_env()
     if not node:
         print("[motion] Node.js not found (pip install -r requirements.txt installs it); using fallback")
         return False
-    env = dict(os.environ)
-    env["PATH"] = str(Path(node).parent) + os.pathsep + env.get("PATH", "")
-    if not (motion / "node_modules" / "@remotion" / "cli").exists():
-        npm = npm_cli(node)
-        if not npm:
-            print("[motion] npm not found; using fallback")
-            return False
-        print("[motion] installing animation engine (first run, ~1-3 min)…")
-        r = subprocess.run(npm + ["ci", "--no-audit", "--no-fund"], cwd=motion, env=env, capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=900)
-        if r.returncode:
-            print("[motion] npm ci failed: " + " | ".join((r.stderr or r.stdout).strip().splitlines()[-4:]))
-            return False
+    if not ensure_motion(node, env):
+        print("[motion] using fallback")
+        return False
     cli = motion / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
     conc = max(1, min(8, (os.cpu_count() or 2) - 1))
     cmd = [node, str(cli), "render", "src/index.ts", "Lesson", str(out.resolve()),
@@ -636,6 +638,52 @@ def render_remotion(props_path: Path, pub: Path, out: Path, timeout: int) -> boo
         return False
     print(f"[motion] done in {time.time() - t0:.0f}s")
     return True
+
+
+def _motion_env() -> tuple[str | None, dict]:
+    node = node_exe()
+    env = dict(os.environ)
+    if node:
+        env["PATH"] = str(Path(node).parent) + os.pathsep + env.get("PATH", "")
+    return node, env
+
+
+def ensure_motion(node: str, env: dict) -> bool:
+    motion = ROOT / "motion"
+    if (motion / "node_modules" / "@remotion" / "cli").exists():
+        return True
+    npm = npm_cli(node)
+    if not npm:
+        print("[motion] npm not found")
+        return False
+    print("[motion] installing animation engine (first run, ~1-3 min)…")
+    r = subprocess.run(npm + ["ci", "--no-audit", "--no-fund"], cwd=motion, env=env, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=900)
+    if r.returncode:
+        print("[motion] npm ci failed: " + " | ".join((r.stderr or r.stdout).strip().splitlines()[-4:]))
+        return False
+    return True
+
+
+def render_preview(props_path: Path, pub: Path, out_dir: Path, secs: list[float], duration: float) -> int:
+    node, env = _motion_env()
+    if not node or not ensure_motion(node, env):
+        print("[preview] animation engine unavailable; run the full render instead (it has a fallback)")
+        return 1
+    secs = [min(max(0.0, s), duration - 0.05) for s in secs]
+    cmd = [node, str(ROOT / "motion" / "stills.mjs"), str(props_path.resolve()), str(pub.resolve()),
+           str(out_dir.resolve())] + [f"{s:.2f}" for s in secs]
+    print(f"[preview] rendering {len(secs)} still(s)…")
+    r = subprocess.run(cmd, cwd=ROOT / "motion", env=env, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=600)
+    if r.returncode:
+        print("[preview] failed:\n    " + "\n    ".join((r.stderr or r.stdout).strip().splitlines()[-8:]))
+        return 1
+    for line in r.stdout.splitlines():
+        if line.strip().endswith(".png"):
+            print("  " + line.strip())
+    print(f"[preview] video would be {duration:.1f}s. Open the PNGs above; when they look right, run render.py without --preview.")
+    return 0
 
 
 # ============================================================================ Pillow fallback

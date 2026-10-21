@@ -69,7 +69,12 @@ python askback-teacher/scripts/render.py --check
 ```
 有 `warning` 也要看：`at` 或 `emphasize` 找不到字就不會同步。
 
-### 5. 渲染
+### 5. 預覽，再渲染
+先只渲染幾張靜態畫面檢查（幾十秒，不用等整支影片）。挑有原片截圖與圈選的時間點，秒數看 `--check` 之後印出的時間軸，或直接抽幾個：
+```bash
+python askback-teacher/scripts/render.py --preview 6 12 25 40 60
+```
+打開 `work/preview/*.png`：圈有沒有圈對、字有沒有超出、畫面有沒有空太久。改好分鏡再預覽，滿意了才正式渲染：
 ```bash
 python askback-teacher/scripts/render.py
 ```
@@ -97,7 +102,7 @@ python askback-teacher/scripts/render.py
 - [ ] 至少一幕放原片截圖並圈出學生卡住時看的東西；每個畫面元素用 `at` 綁在旁白上
 - [ ] `--check` 通過且沒有 `at`／`emphasize` 找不到的警告
 - [ ] 有 GPU 時做過聲音模仿的環境設定
-- [ ] `render.py` 回傳 0，看過三格成品，回報 `tts` 與 `renderer`
+- [ ] 用 `--preview` 檢查過畫面；`render.py` 回傳 0，看過三格成品，回報 `tts` 與 `renderer`
 - [ ] 沒有用到 t 秒之後的內容，也沒有暗示原講者本人
 
 ## 硬規則（評分標準，不可省略）
