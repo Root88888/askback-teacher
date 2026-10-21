@@ -550,8 +550,14 @@ def run_v2(script: dict, args, task: Path) -> int:
     props_path.write_text(json.dumps(props, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"timeline: {duration:.1f}s ({len(scenes_out)} scenes, {len(beats)} beats) -> {props_path}")
 
-    if getattr(args, "preview", None):
-        return render_preview(props_path, pub, work / "preview", args.preview, duration)
+    if getattr(args, "preview", None) is not None:
+        secs = list(args.preview)
+        if not secs:  # one still per scene, once all of its items (and marks) are on screen
+            for sc in scenes_out:
+                last = max([i["appear"] + 1.2 for i in sc["items"]] + [sc["start"] + 1.0])
+                secs.append(round(min(last, sc["end"] - 0.2), 1))
+        print("timeline (s): " + ", ".join(f"{sc['id']} {sc['start']:.1f}-{sc['end']:.1f}" for sc in scenes_out))
+        return render_preview(props_path, pub, work / "preview", secs, duration)
     out.parent.mkdir(parents=True, exist_ok=True)
     renderer = "remotion"
     ok = False

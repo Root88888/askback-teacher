@@ -70,9 +70,9 @@ python askback-teacher/scripts/render.py --check
 有 `warning` 也要看：`at` 或 `emphasize` 找不到字就不會同步。
 
 ### 5. 預覽，再渲染
-先只渲染幾張靜態畫面檢查（幾十秒，不用等整支影片）。挑有原片截圖與圈選的時間點，秒數看 `--check` 之後印出的時間軸，或直接抽幾個：
+先只渲染靜態畫面檢查（幾十秒，不用等整支影片）。不給秒數時，每一幕會自動截一張「該幕所有元素都已出現」的畫面，並印出各幕的時間範圍；想看特定時刻再加秒數，例如 `--preview 6 12.5`：
 ```bash
-python askback-teacher/scripts/render.py --preview 6 12 25 40 60
+python askback-teacher/scripts/render.py --preview
 ```
 打開 `work/preview/*.png`：圈有沒有圈對、字有沒有超出、畫面有沒有空太久。改好分鏡再預覽，滿意了才正式渲染：
 ```bash
