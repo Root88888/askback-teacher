@@ -77,9 +77,14 @@ def via_openai(wav: Path, key: str) -> str:
 
 
 def via_faster_whisper(wav: Path) -> str:
+    import wave
+    import numpy as np
     from faster_whisper import WhisperModel  # type: ignore
+    # Pass a float array, not a path: newer PyAV versions break faster-whisper's own audio decoder.
+    with wave.open(str(wav), "rb") as w:
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
     model = WhisperModel("small", device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(str(wav), language="zh", vad_filter=True,
+    segments, _ = model.transcribe(audio, language="zh", vad_filter=True,
                                    initial_prompt="以下是台灣的教學影片，繁體中文。")
     return "\n".join(f"[{s.start:6.1f}s] {s.text.strip()}" for s in segments)
 
@@ -111,17 +116,23 @@ def main() -> int:
             text = via_openai(wav, key)
         except Exception as e:
             print(f"  OpenAI transcription failed: {e}")
+    fw_error = None
     if text is None:
         try:
             import faster_whisper  # noqa: F401
-            print("transcribing with faster-whisper (small, CPU) … this can take a few minutes")
-            text = via_faster_whisper(wav)
+            has_fw = True
         except ImportError:
-            pass
-        except Exception as e:
-            print(f"  faster-whisper failed: {e}")
+            has_fw = False
+        if has_fw:
+            try:
+                print("transcribing with faster-whisper (small, CPU) … this can take a few minutes")
+                text = via_faster_whisper(wav)
+            except Exception as e:
+                fw_error = f"{type(e).__name__}: {e}"
+                print(f"  faster-whisper failed: {fw_error}")
     if text is None:
-        print("No transcription backend available (no OPENAI_API_KEY, faster-whisper not installed).")
+        why = f"faster-whisper failed ({fw_error})" if fw_error else "no OPENAI_API_KEY, faster-whisper not installed"
+        print(f"No transcript ({why}).")
         print("That is fine: write the lesson from case_input.json (context_summary, misconception) "
               "and the frames in work/frames_src/. Do not stop here.")
         return 0
