@@ -60,6 +60,10 @@ def validate(script: dict, prefix_dur: float | None) -> tuple[list[str], list[st
     errs, warns = [], []
     if script.get("style") not in STYLES:
         errs.append(f"style must be one of {STYLES}")
+    bt = script.get("backdrop_t")
+    if bt is not None and (not isinstance(bt, (int, float)) or bt < 0
+                           or (prefix_dur is not None and bt > prefix_dur + 0.01)):
+        errs.append(f"backdrop_t={bt} must be seconds inside prefix.mp4")
     scenes = script.get("scenes") or []
     if not (2 <= len(scenes) <= 7):
         errs.append(f"use 2-7 scenes (got {len(scenes)})")
@@ -528,11 +532,13 @@ def run_v2(script: dict, args, task: Path) -> int:
     with wave.open(str(narr), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(bytes(pcm))
 
-    # ---- still frame at the question time (intro / outro)
+    # ---- still frame behind the intro / outro: the question time, unless the script picks another
     t_frame = None
     if video.exists():
         t_frame = "frames/t_question.jpg"
-        extract_frame(ff, video, max(0.0, (prefix_dur or t_q) - 0.3), pub / t_frame)
+        bt = script.get("backdrop_t")
+        t_bg = bt if isinstance(bt, (int, float)) else (prefix_dur or t_q) - 0.3
+        extract_frame(ff, video, max(0.0, min(t_bg, (prefix_dur or t_bg) - 0.05)), pub / t_frame)
     for f in ("NotoSansTC-VF.ttf", "LXGWWenKaiTC-Medium.ttf"):
         dst = pub / "fonts" / f
         if not dst.exists():
