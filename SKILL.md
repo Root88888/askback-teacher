@@ -51,6 +51,8 @@ Windows 用 `python`，其他系統若沒有 `python` 指令則用 `python3`。�
 python -m pip install -r askback-teacher/requirements.txt
 python askback-teacher/scripts/setup.py
 ```
+pip 若回報 `externally-managed-environment`，先建虛擬環境 `python3 -m venv .venv-askback`，之後所有指令的 `python` 都換成 `.venv-askback/bin/python`（Windows 為 `.venv-askback\Scripts\python`）。
+
 第二行一秒內就會返回，安裝工作在背景繼續：動畫引擎（Node.js 套件與無頭瀏覽器），以及在有 8 GB 以上 NVIDIA GPU 時的**聲音模仿**（自動挑對應驅動的 CUDA 版 torch、Qwen3-TTS 與語音辨識模型）。**不要等它，直接做第 1 步。** 渲染時 `render.py` 會使用已經就緒的部分；還沒好的就等一下，時間不夠時自動退回一般語音或靜態畫面。不需要任何 API 金鑰，也不必自己裝 torch。
 
 ### 1. 讀題
@@ -127,7 +129,7 @@ python askback-teacher/scripts/render.py
 ## 疑難排解
 
 - 背景安裝的狀況：`python askback-teacher/scripts/setup.py --status`，詳細紀錄在 `work/setup/setup.log`。
-- `[motion] ... failed`：動畫引擎裝不起來或渲染失敗，影片仍會用備援畫面產出，**不必修**。時間充裕且訊息是缺 Linux 函式庫時，才考慮修了再重跑。
+- `[motion] ... failed`：動畫引擎裝不起來或渲染失敗，影片仍會用備援畫面產出，**不必修**。例外：`setup.py --status` 的 motion 顯示缺 Linux 函式庫，而你有 root（或免密碼 sudo）且還沒到第 6 分鐘，就執行括號裡的 `apt-get install` 指令（約 1 分鐘），渲染時會自動再試動畫引擎。
 - `[voice] not cloning (...)`：括號裡是原因（沒有大 GPU、還在下載、安裝失敗）。影片會用一般語音產出，**不必修**，也不要自己重裝 torch，時間會不夠。
 - edge-tts 回 403：`python -m pip install -U edge-tts` 後重跑；環境變數有 `OPENAI_API_KEY` 時渲染器會自動改用 OpenAI TTS。
 - 畫面出現方框：該符號字型沒有，改用 `script-format.md` 列出的符號，或改用 `math`。

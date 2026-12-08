@@ -95,7 +95,22 @@ def motion_part() -> tuple[str, str]:
     rc, out = sh([node, str(cli), "browser", "ensure"], 600, cwd=motion, env=env)
     if rc:  # Remotion retries the download at render time; not fatal here
         return "ok", "engine installed; headless browser download failed, will retry at render"
-    return "ok", "engine and headless browser ready"
+    # one test still: proves the browser starts on this machine and warms the bundle cache
+    pub = state_dir() / "pub"
+    (pub / "fonts").mkdir(parents=True, exist_ok=True)
+    for f in (ROOT / "assets" / "fonts").glob("*.ttf"):
+        shutil.copy(f, pub / "fonts" / f.name)
+    png = state_dir() / "smoke.png"
+    rc, out = sh([node, str(cli), "still", "src/index.ts", "Lesson", str(png), "--frame=10",
+                  f"--public-dir={pub}", "--log=warn"], 600, cwd=motion, env=env)
+    if rc or not png.exists():
+        hint = ""
+        if "shared librar" in out or "libnss3" in out or "libgbm" in out:
+            hint = (" (headless browser is missing Linux libraries; with root: apt-get install -y libnss3 "
+                    "libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 "
+                    "libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2 libcups2)")
+        return "fail", "test render failed" + hint + ": " + " | ".join(out.strip().splitlines()[-2:])
+    return "ok", "engine, headless browser and a test render ready"
 
 
 def gpu_info() -> tuple[float, str, str] | None:
