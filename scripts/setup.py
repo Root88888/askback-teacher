@@ -165,6 +165,10 @@ def clone_part() -> tuple[str, str]:
         return "fail", "voice.py --prefetch: " + " | ".join(out.strip().splitlines()[-2:])
     task = find_task_dir()
     video = task / "input" / "prefix.mp4"
+    note = ""
+    if video.exists() and not (task / "input" / "prefix.vtt").exists():  # no subtitles: transcribe on the GPU
+        rc, out = sh([sys.executable, str(ROOT / "scripts" / "transcribe.py")], 300)
+        note = "; transcript in work/transcript.txt" if (task / "work" / "transcript.txt").exists() else ""
     if video.exists():  # pick the teacher's reference clip and time this GPU now, not at render time
         rc, out = sh([sys.executable, str(ROOT / "scripts" / "voice.py"), "--warm", "--video", str(video),
                       "--out-dir", str(task / "work" / "voice")], 900)
@@ -172,8 +176,8 @@ def clone_part() -> tuple[str, str]:
             return "fail", "could not prepare the teacher's voice: " + " | ".join(out.strip().splitlines()[-2:])
         m = re.search(r"warm: model load ([\d.]+)s, ([\d.]+)s per character", out)
         if m:
-            return "ok", f"voice cloning ready on {name} (load {m.group(1)}s, {m.group(2)}s/char)"
-    return "ok", f"voice cloning ready on {name} ({mem:.0f} GB)"
+            return "ok", f"voice cloning ready on {name} (load {m.group(1)}s, {m.group(2)}s/char){note}"
+    return "ok", f"voice cloning ready on {name} ({mem:.0f} GB){note}"
 
 
 def worker(d: Path) -> None:

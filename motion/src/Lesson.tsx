@@ -35,15 +35,16 @@ type Theme = {
 
 const THEMES: Record<Style, Theme> = {
 	board: {
-		bg: 'radial-gradient(ellipse at 50% 40%, #2d5242 0%, #20402f 55%, #16301f 100%)',
+		// the black e-board of the original handwritten lessons
+		bg: 'radial-gradient(ellipse at 50% 40%, #24272c 0%, #16181b 60%, #0c0d0f 100%)',
 		ink: '#F4F0E4',
-		muted: '#B8CDBF',
+		muted: '#C3C8CF',
 		accent: '#FFD54A',
 		keyBg: 'rgba(255, 213, 74, 0.10)',
 		wrong: '#FF9BA8',
 		right: '#9BE8A9',
 		mark: '#FFD54A',
-		panel: '#0f2219',
+		panel: '#060708',
 		headFont: 'ABHand',
 		bodyFont: 'ABHand',
 	},
@@ -184,7 +185,7 @@ const CourseTitle: React.FC<{text: string; theme: Theme}> = ({text, theme}) => (
 );
 
 const BoardTexture: React.FC = () => (
-	<AbsoluteFill style={{opacity: 0.16, mixBlendMode: 'screen'}}>
+	<AbsoluteFill style={{opacity: 0.09, mixBlendMode: 'screen'}}>
 		<svg width="100%" height="100%">
 			<filter id="chalk">
 				<feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" seed="7" />

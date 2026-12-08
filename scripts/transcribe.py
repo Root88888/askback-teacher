@@ -5,7 +5,8 @@
 
 Backends, tried in order:
   1. OpenAI Whisper API   — used when the OPENAI_API_KEY environment variable is set
-  2. faster-whisper       — used when the package is installed (pip install faster-whisper), CPU ok
+  2. faster-whisper       — used when the package is installed (pip install faster-whisper); GPU if
+                            torch sees one, else the last 180 s on the CPU
   3. none                 — prints a notice and exits 0; the lesson can still be written from
                             case_input.json (context_summary) plus the frames from grab_frames.py
 
@@ -76,23 +77,50 @@ def via_openai(wav: Path, key: str) -> str:
         return json.loads(resp.read().decode("utf-8"))["text"]
 
 
-def via_faster_whisper(wav: Path) -> str:
+def via_faster_whisper(wav: Path, last: float | None) -> str:
+    """GPU when torch can see one (importing torch also loads the cuDNN that faster-whisper needs);
+    on CPU only the last `last` seconds (default 180), because the whole prefix takes minutes there."""
     import wave
     import numpy as np
     from faster_whisper import WhisperModel  # type: ignore
     # Pass a float array, not a path: newer PyAV versions break faster-whisper's own audio decoder.
     with wave.open(str(wav), "rb") as w:
         audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    model = WhisperModel("small", device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(audio, language="zh", vad_filter=True,
-                                   initial_prompt="以下是台灣的教學影片，繁體中文。")
-    return "\n".join(f"[{s.start:6.1f}s] {s.text.strip()}" for s in segments)
+    try:
+        import torch  # type: ignore
+        cuda = torch.cuda.is_available()
+    except Exception:
+        cuda = False
+
+    def run(device: str, clip: np.ndarray, offset: float) -> str:
+        model = WhisperModel("small", device=device, compute_type="float16" if device == "cuda" else "int8")
+        segments, _ = model.transcribe(clip, language="zh", vad_filter=True,
+                                       initial_prompt="以下是台灣的教學影片，繁體中文。")
+        return "\n".join(f"[{s.start + offset:6.1f}s] {s.text.strip()}" for s in segments)
+
+    def tail(sec: float | None) -> tuple[np.ndarray, float]:
+        if not sec or len(audio) <= sec * 16000:
+            return audio, 0.0
+        return audio[-int(sec * 16000):], len(audio) / 16000 - sec
+
+    if cuda:
+        try:
+            print("  on the GPU")
+            return run("cuda", *tail(last))
+        except Exception as e:
+            print(f"  GPU transcription failed ({type(e).__name__}); using the CPU")
+    clip, offset = tail(last or 180)
+    if offset:
+        print(f"  on the CPU: only the last {len(clip) / 16000:.0f}s (from {offset:.0f}s), the part closest to the question")
+    return run("cpu", clip, offset)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", default=None, help="default: <input dir>/prefix.mp4")
     ap.add_argument("--out", default=None, help="default: <dir containing input/>/work/transcript.txt")
+    ap.add_argument("--last", type=float, default=None,
+                    help="only the last N seconds (default: everything on a GPU, the last 180 s on a CPU)")
     args = ap.parse_args()
 
     inp = find_input_dir()
@@ -125,8 +153,8 @@ def main() -> int:
             has_fw = False
         if has_fw:
             try:
-                print("transcribing with faster-whisper (small, CPU) … this can take a few minutes")
-                text = via_faster_whisper(wav)
+                print("transcribing with faster-whisper (small) …")
+                text = via_faster_whisper(wav, args.last)
             except Exception as e:
                 fw_error = f"{type(e).__name__}: {e}"
                 print(f"  faster-whisper failed: {fw_error}")

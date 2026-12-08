@@ -70,7 +70,7 @@ pip 若回報 `externally-managed-environment`，先建虛擬環境 `python3 -m 
   python askback-teacher/scripts/grab_frames.py --at 88
   ```
   看 `work/frames_src/grid/at_*.png`，格線每格 0.1。
-- 沒有字幕時可試 `python askback-teacher/scripts/transcribe.py`；沒有後端會說明並正常結束，**不是錯誤**，用 `context_summary` 加截圖照樣能寫。
+- 沒有字幕時：有大 GPU 的機器，背景安裝會自動把原片語音轉成 `work/transcript.txt`（大約第 3–5 分鐘出現，`setup.py --status` 的 clone 那行會註明）。寫旁白前看一下，有就讀最後一段，記下老師的講法與用詞（辨識會有錯字，只參考說法）。沒有 GPU 就**不要**自己跑 `transcribe.py`：在 CPU 上很慢，會拖累渲染；用 `context_summary` 加截圖照樣能寫。
 
 ### 3. 備課
 讀 [references/teaching.md](references/teaching.md)：診斷迷思，用「接住 → 拆解 → 判準 → 套回 → 銜接」五拍寫 240–290 字的旁白（片頭片尾另佔約 6 秒），依原片形式選 `style`。

@@ -828,7 +828,7 @@ def render_pillow(props: dict, pub: Path, work: Path, out: Path, ff: str) -> Non
     from PIL import Image, ImageDraw
 
     pal = {
-        "board": dict(bg="#1E3A2F", ink="#F4F0E4", accent="#FFD54A", muted="#BFD3C6", wrong="#FF9BA8", right="#9BE8A9"),
+        "board": dict(bg="#16181B", ink="#F4F0E4", accent="#FFD54A", muted="#C3C8CF", wrong="#FF9BA8", right="#9BE8A9"),
         "slides": dict(bg="#FFFFFF", ink="#1E293B", accent="#2563EB", muted="#64748B", wrong="#DC2626", right="#15803D"),
         "cards": dict(bg="#FFF6E5", ink="#2B2118", accent="#E8590C", muted="#7A6A58", wrong="#C92A2A", right="#2B8A3E"),
     }[props["style"]]
