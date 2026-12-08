@@ -378,7 +378,7 @@ def main() -> int:
     ap.add_argument("--frames-only", action="store_true", help="draw frames, skip TTS/video")
     ap.add_argument("--voice", choices=("auto", "clone", "edge"), default="auto",
                     help="auto: clone the teacher's voice when a CUDA GPU + packages exist, else edge-tts")
-    ap.add_argument("--clone-timeout", type=int, default=600, help="seconds before giving up on cloning (first run includes model download)")
+    ap.add_argument("--clone-timeout", type=int, default=480, help="seconds before giving up on cloning (capped by the time left when setup.py was used)")
     ap.add_argument("--no-motion", action="store_true", help="v2 scripts: skip Remotion, use the Pillow fallback")
     ap.add_argument("--motion-timeout", type=int, default=900, help="v2 scripts: seconds before giving up on Remotion")
     ap.add_argument("--preview", type=float, nargs="*", default=None,

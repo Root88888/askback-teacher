@@ -48,6 +48,11 @@ PUNCT = set("，。！？；：、,.!?;:「」『』（）()…—～~ \"'“”
 MAX_WCHARS_V2 = 330
 WARN_WCHARS_V2 = 295
 DEFAULT_VOICE = "zh-TW-HsiaoChenNeural"
+# The TA allows 15 minutes per video. The clock here starts at setup.py, about 1-2 minutes in,
+# so the budget counted from there is 13 minutes.
+BUDGET_SEC = float(os.environ.get("ASKBACK_BUDGET_SEC", 780))
+CLONE_RESERVE_SEC = 210  # after cloning: preview stills, the final render and the agent's check
+_used_fallback_tts: set[str] = set()
 
 
 # ============================================================================ validation
@@ -192,16 +197,46 @@ async def _edge_stream(text: str, voice: str, rate: str):
 
 def edge_synth(text: str, voice: str, rate_pct: int, mp3: Path) -> list[dict]:
     last = None
-    for _ in range(3):
-        try:
-            audio, words = asyncio.run(_edge_stream(text, voice, f"{rate_pct:+d}%"))
-            if len(audio) > 1000:
-                mp3.write_bytes(audio)
-                return words
-        except Exception as e:  # transient network errors
-            last = e
-            time.sleep(1.0)
+    if "openai-tts" not in _used_fallback_tts:
+        for _ in range(3):
+            try:
+                audio, words = asyncio.run(_edge_stream(text, voice, f"{rate_pct:+d}%"))
+                if len(audio) > 1000:
+                    mp3.write_bytes(audio)
+                    return words
+            except Exception as e:  # transient network errors
+                last = e
+                time.sleep(1.0)
+    if os.environ.get("OPENAI_API_KEY", "").strip():
+        if "openai-tts" not in _used_fallback_tts:
+            print(f"[tts] edge-tts unreachable ({last}); using OpenAI TTS for the rest")
+        _used_fallback_tts.add("openai-tts")
+        return openai_synth(text, rate_pct, mp3)
     raise RuntimeError(f"edge-tts failed for '{text[:16]}…': {last}. Try: pip install -U edge-tts")
+
+
+def openai_synth(text: str, rate_pct: int, mp3: Path) -> list[dict]:
+    """Last-resort voice when edge-tts is unreachable (key from the environment). It returns no word
+    timestamps, so visuals are timed by character position instead."""
+    import urllib.request
+    body = json.dumps({"model": os.environ.get("ASKBACK_OPENAI_TTS_MODEL", "gpt-4o-mini-tts"), "voice": "coral",
+                       "input": text, "response_format": "mp3",
+                       "instructions": "用台灣華語朗讀，像親切、清楚的老師在講解。"}).encode("utf-8")
+    req = urllib.request.Request("https://api.openai.com/v1/audio/speech", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY'].strip()}",
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        raw = resp.read()
+    if not rate_pct:
+        mp3.write_bytes(raw)
+        return []
+    src = mp3.with_suffix(".raw.mp3")
+    src.write_bytes(raw)
+    r = run([ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+             "-af", f"atempo={1 + rate_pct / 100:.3f}", str(mp3)])
+    if r.returncode:
+        raise RuntimeError(r.stderr)
+    return []
 
 
 def to_wav(ff: str, src: Path, dst: Path, tempo: float = 1.0) -> float:
@@ -217,6 +252,31 @@ def to_wav(ff: str, src: Path, dst: Path, tempo: float = 1.0) -> float:
         return w.getnframes() / w.getframerate()
 
 
+def _voice_items(beats: list[dict]) -> list[dict]:
+    return [{"id": b["id"], "text": b.get("tts") or b["say"]} for b in beats]
+
+
+def cached_clone(work: Path, beats: list[dict]) -> dict | None:
+    """The cloned audio of the previous run (e.g. --preview) when the narration did not change."""
+    try:
+        meta = json.loads((work / "voice" / "voice.json").read_text(encoding="utf-8"))
+        if meta.get("items") == _voice_items(beats) and all(Path(c["wav"]).exists() for c in meta["clips"]):
+            return meta
+    except Exception:
+        pass
+    return None
+
+
+def clone_estimate(work: Path, beats: list[dict]) -> float | None:
+    """Seconds voice.py will need for this narration, from the GPU timing made by setup.py (voice.py --warm)."""
+    try:
+        m = json.loads((work / "voice" / "ref.json").read_text(encoding="utf-8"))
+        longest = max(wchars(it["text"]) for it in _voice_items(beats))
+        return 25 + float(m["load_s"]) + 2.0 * float(m["sec_per_char"]) * longest + 1.5 * len(beats)
+    except Exception:
+        return None
+
+
 def clone_synth(task: Path, beats: list[dict], work: Path, timeout: int) -> dict | None:
     """Ask voice.py to clone the teacher for every beat. Returns its meta or None."""
     video = task / "input" / "prefix.mp4"
@@ -225,16 +285,11 @@ def clone_synth(task: Path, beats: list[dict], work: Path, timeout: int) -> dict
         return None
     out_dir = work / "voice"
     items = work / "voice_items.json"
-    item_list = [{"id": b["id"], "text": b.get("tts") or b["say"]} for b in beats]
-    cached = out_dir / "voice.json"
-    if cached.exists():  # same narration as last time (e.g. after --preview): reuse the cloned audio
-        try:
-            meta = json.loads(cached.read_text(encoding="utf-8"))
-            if meta.get("items") == item_list and all(Path(c["wav"]).exists() for c in meta["clips"]):
-                print("[voice] narration unchanged; reusing the cloned audio from the previous run")
-                return meta
-        except Exception:
-            pass
+    item_list = _voice_items(beats)
+    meta = cached_clone(work, beats)
+    if meta:  # same narration as last time (e.g. after --preview): reuse the cloned audio
+        print("[voice] narration unchanged; reusing the cloned audio from the previous run")
+        return meta
     items.write_text(json.dumps(item_list, ensure_ascii=False), encoding="utf-8")
     cmd = [sys.executable, str(ROOT / "scripts" / "voice.py"), "--video", str(video), "--items", str(items),
            "--out-dir", str(out_dir), "--t", str(media_duration(ffmpeg_path(), video))]
@@ -390,8 +445,28 @@ def run_v2(script: dict, args, task: Path) -> int:
     tts, voice_meta, tempo, rate = "edge-tts", None, 1.0, 0
     clips: dict[str, dict] = {}
     if args.voice in ("auto", "clone"):
-        print(f"voice={args.voice}: trying to clone the teacher's voice (timeout {args.clone_timeout}s)")
-        voice_meta = clone_synth(task, beats, work, args.clone_timeout)
+        timeout = args.clone_timeout
+        skip = None
+        if args.voice == "clone":
+            wait_setup(task, "clone", 1200)
+        elif not cached_clone(work, beats) and elapsed(task) is not None:
+            # setup.py ran, so we know the clock: clone only if it fits before the time limit
+            room = BUDGET_SEC - CLONE_RESERVE_SEC - elapsed(task)
+            state, why = wait_setup(task, "clone", max(0.0, min(180.0, room - 60)))
+            room = BUDGET_SEC - CLONE_RESERVE_SEC - elapsed(task)
+            need = clone_estimate(work, beats)
+            if state != "ok":
+                skip = why or "voice-cloning setup is still downloading"
+            elif room < max(45.0, need or 0):
+                skip = (f"about {need:.0f}s needed" if need else "too little time") + \
+                       f", {max(0, room):.0f}s left before the time limit"
+            else:
+                timeout = int(min(timeout, room))
+        if skip:
+            print(f"[voice] not cloning ({skip}); using edge-tts")
+        else:
+            print(f"voice={args.voice}: trying to clone the teacher's voice (timeout {timeout}s)")
+            voice_meta = clone_synth(task, beats, work, timeout)
         if voice_meta:
             tts = "qwen3-tts-clone"
             for c in voice_meta["clips"]:
@@ -566,18 +641,24 @@ def run_v2(script: dict, args, task: Path) -> int:
                 last = max([i["appear"] + 1.2 for i in sc["items"]] + [sc["start"] + 1.0])
                 secs.append(round(min(last, sc["end"] - 0.2), 1))
         print("timeline (s): " + ", ".join(f"{sc['id']} {sc['start']:.1f}-{sc['end']:.1f}" for sc in scenes_out))
-        return render_preview(props_path, pub, work / "preview", secs, duration)
+        return render_preview(props_path, pub, work / "preview", secs, duration, task)
     out.parent.mkdir(parents=True, exist_ok=True)
     renderer = "remotion"
     ok = False
     if not args.no_motion:
-        ok = render_remotion(props_path, pub, out, args.motion_timeout)
+        timeout = args.motion_timeout
+        el = elapsed(task)
+        if el is not None:  # past the limit a static video beats no video: leave time for the fallback
+            timeout = int(max(120, min(timeout, BUDGET_SEC - 90 - el)))
+        ok = render_remotion(props_path, pub, out, timeout, task)
     if not ok:
         renderer = "pillow"
         print("rendering with the built-in Pillow fallback (static frames, same timing and voice)")
         render_pillow(props, pub, work, out, ff)
 
     final = media_duration(ff, out)
+    if tts == "edge-tts" and _used_fallback_tts:
+        tts = "openai-tts"
     report = {
         "output": str(out), "script": str(args.script), "format": "v2", "renderer": renderer, "tts": tts,
         "voice": (voice_meta or {}).get("model", voice), "tempo": f"x{tempo:.2f}" if tts != "edge-tts" else f"{rate:+d}%",
@@ -595,6 +676,41 @@ def run_v2(script: dict, args, task: Path) -> int:
         return 3
     print("duration within 30-90 s: OK")
     return 0
+
+
+# ============================================================================ background setup (scripts/setup.py)
+def setup_status(task: Path) -> dict | None:
+    try:
+        return json.loads((task / "work" / "setup" / "status.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def elapsed(task: Path) -> float | None:
+    """Seconds since setup.py was started (about when the agent began), or None if it never ran."""
+    st = setup_status(task)
+    return time.time() - float(st["started"]) if st and st.get("started") else None
+
+
+def wait_setup(task: Path, part: str, limit: float) -> tuple[str, str]:
+    """Final state of a background setup part: ok / fail / skip; 'running' if still busy after
+    `limit` seconds; 'gone' if the background process died; 'none' if setup.py never ran."""
+    t0, said = time.time(), False
+    while True:
+        st = setup_status(task)
+        if not st:
+            return "none", ""
+        s = st.get(part) or {}
+        if s.get("state") not in ("queued", "running"):
+            return s.get("state", "none"), s.get("detail", "")
+        if st.get("done") or time.time() - float(st.get("beat", 0)) > 30:
+            return "gone", "background setup stopped before finishing"
+        if time.time() - t0 >= limit:
+            return "running", ""
+        if not said:
+            print(f"[setup] waiting for the background {part} install (up to {limit:.0f}s)…")
+            said = True
+        time.sleep(3)
 
 
 # ============================================================================ Remotion
@@ -625,11 +741,16 @@ def npm_cli(node: str) -> list[str] | None:
     return None
 
 
-def render_remotion(props_path: Path, pub: Path, out: Path, timeout: int) -> bool:
+def render_remotion(props_path: Path, pub: Path, out: Path, timeout: int, task: Path) -> bool:
     motion = ROOT / "motion"
     node, env = _motion_env()
     if not node:
         print("[motion] Node.js not found (pip install -r requirements.txt installs it); using fallback")
+        return False
+    el = elapsed(task)
+    state, _ = wait_setup(task, "motion", max(30.0, min(300.0, BUDGET_SEC - 150 - el)) if el is not None else 300)
+    if state == "running":
+        print("[motion] background install is still running; using fallback")
         return False
     if not ensure_motion(node, env):
         print("[motion] using fallback")
@@ -680,9 +801,10 @@ def ensure_motion(node: str, env: dict) -> bool:
     return True
 
 
-def render_preview(props_path: Path, pub: Path, out_dir: Path, secs: list[float], duration: float) -> int:
+def render_preview(props_path: Path, pub: Path, out_dir: Path, secs: list[float], duration: float, task: Path) -> int:
     node, env = _motion_env()
-    if not node or not ensure_motion(node, env):
+    state, _ = wait_setup(task, "motion", 120)
+    if not node or state == "running" or not ensure_motion(node, env):
         print("[preview] animation engine unavailable; run the full render instead (it has a fallback)")
         return 1
     secs = [min(max(0.0, s), duration - 0.05) for s in secs]

@@ -260,41 +260,141 @@ def synthesize(scenes: list[dict], ref_wav: Path, ref_text: str, out_dir: Path, 
     return results
 
 
-def synthesize_items(items: list[dict], ref_wav: Path, ref_text: str, out_dir: Path, model_name: str,
-                     asr) -> list[dict]:
-    """Clone every beat and recover word timestamps by running faster-whisper on the result."""
-    import numpy as np
+def load_tts(model_name: str):
     import torch  # type: ignore
-    import soundfile as sf
-    from scipy.signal import resample_poly  # type: ignore
     from qwen_tts import Qwen3TTSModel  # type: ignore
     t0 = time.time()
     model = Qwen3TTSModel.from_pretrained(model_name, device_map="cuda:0", dtype=torch.bfloat16)
     print(f"[voice] model loaded in {time.time()-t0:.1f}s")
-    out = []
-    for it in items:
-        t1 = time.time()
-        wavs, sr = model.generate_voice_clone(text=it["text"], language="Chinese",
-                                              ref_audio=str(ref_wav), ref_text=ref_text)
-        y = np.asarray(wavs[0], dtype=np.float32)
-        path = out_dir / f"{it['id']}.wav"
-        sf.write(str(path), y, sr)
-        y16 = resample_poly(y, 16000, sr).astype(np.float32) if sr != 16000 else y
-        segs, _ = asr.transcribe(y16, language="zh", word_timestamps=True, beam_size=5,
-                                 initial_prompt=it["text"], condition_on_previous_text=False)
-        words = [{"w": w.word.strip(), "s": round(w.start, 3), "e": round(w.end, 3)}
-                 for seg in segs for w in (seg.words or []) if w.word.strip()]
-        dur = len(y) / sr
-        print(f"[voice] {it['id']}: {dur:5.1f}s audio in {time.time()-t1:4.1f}s, {len(words)} words")
-        out.append({"id": it["id"], "wav": str(path), "seconds": round(dur, 2), "sr": sr, "words": words})
-    print(f"[voice] peak GPU memory {torch.cuda.max_memory_allocated()/2**30:.1f} GB")
-    return out
+    return model
+
+
+def spoken_len(text: str) -> int:
+    return sum(1 for c in text if c.isalnum())
+
+
+def clone_texts(model, texts: list[str], ref_wav: Path, ref_text: str) -> tuple[list, int]:
+    """All beats in one batch (the reference prompt is encoded once); one at a time if that fails.
+    A clip whose length is far off for its text (a batch member that never stopped, or was cut)
+    is generated again on its own."""
+    import numpy as np
+    t1 = time.time()
+    try:
+        wavs, sr = model.generate_voice_clone(text=texts, language="Chinese", ref_audio=str(ref_wav), ref_text=ref_text)
+        wavs = [np.asarray(w, dtype=np.float32) for w in wavs]
+        print(f"[voice] {len(texts)} beats in one batch: {time.time()-t1:.1f}s")
+    except Exception as e:  # e.g. out of memory
+        print(f"[voice] batch failed ({type(e).__name__}: {e}); one beat at a time")
+        wavs, sr = [], 24000
+        for t in texts:
+            w, sr = model.generate_voice_clone(text=t, language="Chinese", ref_audio=str(ref_wav), ref_text=ref_text)
+            wavs.append(np.asarray(w[0], dtype=np.float32))
+    for i, t in enumerate(texts):
+        dur, expect = len(wavs[i]) / sr, 0.27 * max(1, spoken_len(t))
+        if dur > max(4.0, 2.5 * expect) or dur < 0.35 * expect:
+            w, sr = model.generate_voice_clone(text=t, language="Chinese", ref_audio=str(ref_wav), ref_text=ref_text)
+            print(f"[voice] beat {i + 1}: {dur:.1f}s for {spoken_len(t)} chars looked wrong; regenerated "
+                  f"({len(w[0]) / sr:.1f}s)")
+            wavs[i] = np.asarray(w[0], dtype=np.float32)
+    return wavs, sr
+
+
+def synthesize_items(items: list[dict], ref_wav: Path, ref_text: str, out_dir: Path, model_name: str,
+                     asr) -> list[dict]:
+    """Clone every beat and recover word timestamps by running faster-whisper on the result.
+    Clips are named by their text, so beats whose text did not change since the last run are reused."""
+    import hashlib
+    import soundfile as sf
+    from scipy.signal import resample_poly  # type: ignore
+    done: dict[str, dict] = {}
+    prev = out_dir / "voice.json"
+    if prev.exists():
+        try:
+            for c in json.loads(prev.read_text(encoding="utf-8"))["clips"]:
+                if c.get("text") and Path(c["wav"]).exists():
+                    done[c["text"]] = c
+        except Exception:
+            pass
+    todo = [it for it in items if it["text"] not in done]
+    if len(todo) < len(items):
+        print(f"[voice] {len(items) - len(todo)} beat(s) unchanged since the last run; reusing their audio")
+    if todo:
+        import torch  # type: ignore
+        model = load_tts(model_name)
+        wavs, sr = clone_texts(model, [it["text"] for it in todo], ref_wav, ref_text)
+        for it, y in zip(todo, wavs):
+            t1 = time.time()
+            path = out_dir / f"clip_{hashlib.md5(it['text'].encode('utf-8')).hexdigest()[:12]}.wav"
+            sf.write(str(path), y, sr)
+            y16 = resample_poly(y, 16000, sr).astype("float32") if sr != 16000 else y
+            segs, _ = asr.transcribe(y16, language="zh", word_timestamps=True, beam_size=5,
+                                     initial_prompt=it["text"], condition_on_previous_text=False)
+            words = [{"w": w.word.strip(), "s": round(w.start, 3), "e": round(w.end, 3)}
+                     for seg in segs for w in (seg.words or []) if w.word.strip()]
+            dur = len(y) / sr
+            print(f"[voice] {it['id']}: {dur:5.1f}s audio, {len(words)} words ({time.time()-t1:.1f}s to align)")
+            done[it["text"]] = {"text": it["text"], "wav": str(path), "seconds": round(dur, 2), "sr": sr, "words": words}
+        print(f"[voice] peak GPU memory {torch.cuda.max_memory_allocated()/2**30:.1f} GB")
+    return [dict(done[it["text"]], id=it["id"]) for it in items]
+
+
+def reference_for(video: Path, out_dir: Path, asr) -> tuple[dict, str]:
+    """Main-teacher reference clip + its transcript, cached in ref.json (setup.py --warm makes it early)."""
+    import soundfile as sf
+    cache = out_dir / "ref.json"
+    if cache.exists():
+        try:
+            m = json.loads(cache.read_text(encoding="utf-8"))
+            if m.get("video_size") == video.stat().st_size and Path(m["ref"]["ref_wav"]).exists():
+                print("[voice] reusing the reference prepared in the background")
+                return m["ref"], m["ref_text"]
+        except Exception:
+            pass
+    t0 = time.time()
+    ref = pick_reference(video, out_dir)
+    segs = ", ".join(f"{x0}-{x1}s" for x0, x1 in ref.get("segments", [])) or f"{ref['seconds']}s from {ref['start_s']}s"
+    extra = (f"; {ref['speakers']} speaker(s), main speaker {int(ref['main_share'] * 100)}% of talk"
+             if "speakers" in ref else "")
+    print(f"[voice] reference ({ref['method']}): {segs}{extra}")
+    wav, _ = sf.read(ref["ref_wav"], dtype="float32")
+    rsegs, _ = asr.transcribe(wav, language="zh", beam_size=5, initial_prompt="以下是台灣的教學影片，繁體中文。")
+    ref_text = "".join(x.text for x in rsegs).strip()
+    print(f"[voice] ref_text ({time.time()-t0:.1f}s): {ref_text}")
+    cache.write_text(json.dumps({"video_size": video.stat().st_size, "ref": ref, "ref_text": ref_text},
+                                ensure_ascii=False, indent=1), encoding="utf-8")
+    return ref, ref_text
+
+
+def warm(video: Path, out_dir: Path, model_name: str) -> int:
+    """Prepare everything that does not depend on the lesson: the reference clip and its transcript, and
+    a timing of this machine (model load + seconds per character) so render.py can tell whether cloning
+    fits in the time that is left."""
+    from faster_whisper import WhisperModel  # type: ignore
+    t0 = time.time()
+    asr = WhisperModel("small", device="cuda", compute_type="float16")
+    ref, ref_text = reference_for(video, out_dir, asr)
+    if len(ref_text) < 5:
+        print("[voice] reference transcript too short; cloning would not work for this video")
+        return 1
+    t1 = time.time()
+    model = load_tts(model_name)
+    load_s = time.time() - t1
+    test = "我們先停一下，一起想一想，題目真正在問的是什麼。"
+    t2 = time.time()
+    clone_texts(model, [test], Path(ref["ref_wav"]), ref_text)
+    spc = (time.time() - t2) / spoken_len(test)
+    m = json.loads((out_dir / "ref.json").read_text(encoding="utf-8"))
+    m.update({"load_s": round(load_s, 1), "sec_per_char": round(spc, 3), "warm_s": round(time.time() - t0, 1)})
+    (out_dir / "ref.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"[voice] warm: model load {load_s:.1f}s, {spc:.3f}s per character")
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--probe", action="store_true", help="check GPU + packages; with --prefetch also download the models")
     ap.add_argument("--prefetch", action="store_true", help="download Qwen3-TTS and whisper-small into the cache now")
+    ap.add_argument("--warm", action="store_true", help="with --video --out-dir: prepare the reference and time this GPU")
     ap.add_argument("--video")
     ap.add_argument("--script", help="legacy v1 script.json (one clip per scene)")
     ap.add_argument("--items", help="JSON list of {id, text}: one clip per beat, with word timestamps")
@@ -324,28 +424,22 @@ def main() -> int:
     if not ok:
         print(f"[voice] cannot clone: {why}")
         return 1
-    if not (a.video and a.out_dir and (a.script or a.items)):
+    if not (a.video and a.out_dir and (a.script or a.items or a.warm)):
         print("need --video --out-dir and --items (or legacy --script)")
         return 2
     print(f"[voice] {why}")
     out_dir = Path(a.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    if a.warm:
+        return warm(Path(a.video), out_dir, a.model)
+
     if a.items:
-        import soundfile as sf
         from faster_whisper import WhisperModel  # type: ignore
         items = json.loads(Path(a.items).read_text(encoding="utf-8"))
         t0 = time.time()
-        ref = pick_reference(Path(a.video), out_dir)
-        segs = ", ".join(f"{x0}-{x1}s" for x0, x1 in ref.get("segments", [])) or f"{ref['seconds']}s from {ref['start_s']}s"
-        extra = (f"; {ref['speakers']} speaker(s), main speaker {int(ref['main_share'] * 100)}% of talk"
-                 if "speakers" in ref else "")
-        print(f"[voice] reference ({ref['method']}): {segs}{extra}")
         asr = WhisperModel("small", device="cuda", compute_type="float16")
-        wav, _ = sf.read(ref["ref_wav"], dtype="float32")
-        rsegs, _ = asr.transcribe(wav, language="zh", beam_size=5, initial_prompt="以下是台灣的教學影片，繁體中文。")
-        ref_text = "".join(x.text for x in rsegs).strip()
-        print(f"[voice] ref_text ({time.time()-t0:.1f}s): {ref_text}")
+        ref, ref_text = reference_for(Path(a.video), out_dir, asr)
         if len(ref_text) < 5:
             print("[voice] reference transcript too short; giving up")
             return 1

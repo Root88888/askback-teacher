@@ -22,25 +22,36 @@ description: 在學生看教學影片卡住的那一秒接手的 AI 老師。讀
 
 ## 目錄約定
 
-- **工作目錄**＝放著 `input/` 的那一層，所有指令都在這一層執行。這個 repo 是它的子目錄（下面寫作 `askback-teacher/`）。
+- **工作目錄**＝放著 `input/` 的那一層，所有指令都在這一層執行。這個 repo 是它的子目錄（下面寫作 `askback-teacher/`；資料夾名稱不同時照實際名稱替換）。
 - 中間檔寫到 `work/`，成品寫到 `output/answer.mp4`。腳本會自動往上尋找 `input/`。
+
+## 時間上限：每支影片 15 分鐘
+
+從開始到 `output/answer.mp4` 產出只有 15 分鐘，超時等於沒有影片。照這個節奏走：
+
+| 時間 | 做什麼 |
+|---|---|
+| 0–1 分 | 第 0 步：裝套件、啟動背景安裝 |
+| 1–5 分 | 第 1–2 步：讀題、讀字幕、看截圖 |
+| 5–9 分 | 第 3–4 步：寫旁白與分鏡、`--check` |
+| 9–10 分 | 第 5 步：`--preview` 一次（最多兩次） |
+| 10–13 分 | 第 5 步：`render.py` 正式渲染 |
+| 13–14 分 | 第 6–7 步：驗收、回報 |
+
+- `python askback-teacher/scripts/setup.py --status` 第一行會顯示已經過了幾秒。**到第 11 分鐘還沒開始正式渲染，就不要再預覽，直接渲染。** 有影片永遠比沒有好。
+- `render.py` 要跑 1–4 分鐘（含配音）。執行時把指令逾時設為至少 600 秒，不要中途打斷它。
+- 用老師聲音時，預覽之後再改旁白（`say`／`tts`）就要重新配音，約多 1 分鐘；只改畫面（`show`、座標）不用重新配音。
+- 渲染器自己也會顧時間：快到上限時不再等聲音模仿、動畫引擎太慢就改用靜態畫面，一定會產出影片。
 
 ## 工作流程
 
-### 0. 環境（先做，下載可以在你備課時進行）
+### 0. 環境（第一件事，約 1 分鐘）
 Windows 用 `python`，其他系統若沒有 `python` 指令則用 `python3`。若你被指定某個 python 路徑或虛擬環境，下面的 `python` 一律換成它。
 ```bash
 python -m pip install -r askback-teacher/requirements.txt
+python askback-teacher/scripts/setup.py
 ```
-這會一併裝好 Node.js（動畫引擎需要）。第一次渲染會自動安裝動畫套件與無頭瀏覽器，約需 1–3 分鐘與網路。不需要任何 API 金鑰。
-
-**聲音模仿（有顯示記憶體 8 GB 以上的 NVIDIA GPU 時必做）。** 先跑 `nvidia-smi`：顯示記憶體小於 8 GB（例如筆電的 2–4 GB 顯卡）或沒有 GPU 就跳過這一段。右上角 CUDA Version 是 12 或更新（含 13.x）用 `cu124`，11.x 把 `cu124` 改成 `cu118`：
-```bash
-python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
-python -m pip install -r askback-teacher/requirements-clone.txt
-python askback-teacher/scripts/voice.py --prefetch
-```
-印出 `clone available` 與 `models cached` 就表示渲染時會用老師的聲音。印出 `NOT available` 時照訊息修正（最常見是 torch 的 CUDA 版本不合）再跑一次；第二次仍失敗才繼續，渲染器會退回一般語音。
+第二行一秒內就會返回，安裝工作在背景繼續：動畫引擎（Node.js 套件與無頭瀏覽器），以及在有 8 GB 以上 NVIDIA GPU 時的**聲音模仿**（自動挑對應驅動的 CUDA 版 torch、Qwen3-TTS 與語音辨識模型）。**不要等它，直接做第 1 步。** 渲染時 `render.py` 會使用已經就緒的部分；還沒好的就等一下，時間不夠時自動退回一般語音或靜態畫面。不需要任何 API 金鑰，也不必自己裝 torch。
 
 ### 1. 讀題
 讀 `input/case_input.json`。`question`、`misconception`、`context_summary`、`grade` 決定整堂課。
@@ -78,8 +89,8 @@ python askback-teacher/scripts/render.py --preview
 ```bash
 python askback-teacher/scripts/render.py
 ```
-- 語音：有 GPU 與克隆套件時，自動從 `prefix.mp4` 找出**主講老師**的聲音（分辨說話者，排除小助手與片頭），模仿他唸旁白；否則用一般 zh-TW 語音。
-- 畫面：用動畫引擎逐字同步渲染 1920×1080；引擎失敗會自動改用靜態備援畫面，聲音與時間點不變。
+- 語音：背景安裝回報聲音模仿就緒時，自動從 `prefix.mp4` 找出**主講老師**的聲音（分辨說話者，排除小助手與片頭），模仿他唸旁白；否則用一般 zh-TW 語音。
+- 畫面：用動畫引擎逐字同步渲染 1920×1080；引擎失敗或太慢會自動改用靜態備援畫面，聲音與時間點不變。
 - exit code 2：分鏡格式不對，照訊息修。exit code 3：旁白太長，照訊息刪字後重跑。
 
 ### 6. 驗收
@@ -96,12 +107,12 @@ python askback-teacher/scripts/render.py
 
 ## 必做清單
 
+- [ ] 第 0 步就執行了 `setup.py`（背景安裝），並照時間表在第 11 分鐘前開始正式渲染
 - [ ] 讀完 `case_input.json`，找出 `misconception`
 - [ ] 讀完 `prefix.vtt`（若有），看過 `contact.png` 與至少一張 `grid/` 格線截圖
 - [ ] 讀過 `teaching.md`、`storyboard.md`，旁白 240–290 加權字、五拍結構、用詞符合 `grade`
 - [ ] 至少一幕放原片截圖並圈出學生卡住時看的東西；每個畫面元素用 `at` 綁在旁白上
 - [ ] `--check` 通過且沒有 `at`／`emphasize` 找不到的警告
-- [ ] 有 GPU 時做過聲音模仿的環境設定
 - [ ] 用 `--preview` 檢查過畫面；`render.py` 回傳 0，看過三格成品，回報 `tts` 與 `renderer`
 - [ ] 沒有用到 t 秒之後的內容，也沒有暗示原講者本人
 
@@ -115,8 +126,9 @@ python askback-teacher/scripts/render.py
 
 ## 疑難排解
 
-- `[motion] ... failed`：動畫引擎裝不起來或渲染失敗，影片仍會用備援畫面產出；看訊息若是缺 Linux 函式庫，可試 `npx remotion browser ensure`（在 `askback-teacher/motion` 裡執行）後重跑。
-- `[voice] cloning unavailable`：多半是 torch 與驅動不合或模型下載逾時，影片仍會用一般語音產出。
-- edge-tts 回 403：`python -m pip install -U edge-tts` 後重跑。
+- 背景安裝的狀況：`python askback-teacher/scripts/setup.py --status`，詳細紀錄在 `work/setup/setup.log`。
+- `[motion] ... failed`：動畫引擎裝不起來或渲染失敗，影片仍會用備援畫面產出，**不必修**。時間充裕且訊息是缺 Linux 函式庫時，才考慮修了再重跑。
+- `[voice] not cloning (...)`：括號裡是原因（沒有大 GPU、還在下載、安裝失敗）。影片會用一般語音產出，**不必修**，也不要自己重裝 torch，時間會不夠。
+- edge-tts 回 403：`python -m pip install -U edge-tts` 後重跑；環境變數有 `OPENAI_API_KEY` 時渲染器會自動改用 OpenAI TTS。
 - 畫面出現方框：該符號字型沒有，改用 `script-format.md` 列出的符號，或改用 `math`。
 - 子代理：若把工作分給子代理，prompt 必須明說「先完整讀 SKILL.md」。
